@@ -1,0 +1,42 @@
+#ifndef __AST_TYPE_H__
+#define __AST_TYPE_H__
+
+struct BaseAST{
+    void (*dump)(struct BaseAST *self, int indent);
+    void (*free)(struct BaseAST *self);
+};
+
+struct Stmt{
+    struct BaseAST base;
+    int            int_const;
+};
+
+struct Block{
+    struct BaseAST base;
+    struct Stmt    *stmt;
+};
+
+struct FuncType{
+    struct BaseAST base;
+    char          *type;
+};
+
+struct FuncDef{
+    struct BaseAST  base;
+    struct FuncType *type;
+    char            *ident;
+    struct Block    *block;
+};
+
+struct CompUnitAST{
+    struct BaseAST base;
+    struct FuncDef *funcdef;
+};
+
+struct Stmt *Stmt_alloc(int int_const);
+struct Block *Block_alloc(struct BaseAST *stmt);
+struct FuncType *FuncType_alloc(char *type);
+struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *ident, struct BaseAST *block);
+struct CompUnitAST *CompUnit_alloc(struct BaseAST *funcdef);
+
+#endif //AST_TYPE

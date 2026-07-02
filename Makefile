@@ -27,6 +27,15 @@ CFLAGS += -g -O0
 CXXFLAGS += -g -O0
 endif
 
+ADDR_SAN ?= 1
+ifeq ($(DEBUG), 1)
+ifeq ($(ADDR_SAN), 1)
+CFLAGS += -fsanitize=address
+CXXFLAGS += -fsanitize=address
+LDFLAGS += -fsanitize=address
+endif
+endif
+
 # Compilers
 CC := clang
 CXX := clang++
@@ -40,8 +49,8 @@ SRC_DIR := $(TOP_DIR)/src
 BUILD_DIR ?= $(TOP_DIR)/build
 LIB_DIR ?= $(CDE_LIBRARY_PATH)/native
 INC_DIR ?= $(CDE_INCLUDE_PATH)
-CFLAGS += -I$(INC_DIR)
-CXXFLAGS += -I$(INC_DIR)
+CFLAGS += -I$(INC_DIR) -I$(TOP_DIR)/include
+CXXFLAGS += -I$(INC_DIR) -I$(TOP_DIR)/include
 LDFLAGS += -L$(LIB_DIR) -lkoopa
 
 # Source files & target files
@@ -65,7 +74,13 @@ CPPFLAGS = $(INC_FLAGS) -MMD -MP
 all:$(BUILD_DIR)/$(TARGET_EXEC)
 
 docker:
-	@docker run -it --rm -v $(shell cygpath -w "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
+	@docker run -it --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
+
+gen_compile_commands:
+	@docker run --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev make -n all -C compiler > build.log
+	@compiledb -S --parse build.log
+	@sed -i 's|/root/compiler|C:/Users/bingbing/Desktop/sysy-workbench|g' compile_commands.json
+	@rm build.log
 
 # Main target
 $(BUILD_DIR)/$(TARGET_EXEC): $(FB_SRCS) $(OBJS)

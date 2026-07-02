@@ -2,3 +2,4 @@
 /build
 /debug
 /.vscode
+compile_commands.json

@@ -17,9 +17,12 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+/* AST 的定义 */
+#include "ast_type.h"
+
 // 声明 lexer 函数和错误处理函数
 int yylex();
-void yyerror(char **ast, const char *s);
+void yyerror(struct BaseAST **ast, const char *s);
 
 %}
 
@@ -29,24 +32,27 @@ void yyerror(char **ast, const char *s);
 // 定义 parser 函数和错误处理函数的附加参数
 // 我们需要返回一个字符串作为 AST, 所以我们把附加参数定义成字符串指针
 // 解析完成后, 我们要手动修改这个参数, 把它设置成解析得到的字符串
-%parse-param { char **ast }
+%parse-param { struct BaseAST **ast }
 
 // yylval 的定义, 我们把它定义成了一个联合体 (union)
 // 因为 token 的值有的是字符串指针, 有的是整数
 // 之前我们在 lexer 中用到的 str_val 和 int_val 就是在这里被定义的
 %union {
-  char *str_val;
-  int   int_val;
+    char            *str_val;
+    int              int_val;
+    struct BaseAST  *ast_val;
 }
 
 // lexer 返回的所有 token 种类的声明
 // 注意 IDENT 和 INT_CONST 会返回 token 的值, 分别对应 str_val 和 int_val
-%token INT RETURN
+%token  RETURN
+%token <str_val> INT
 %token <str_val> IDENT
 %token <int_val> INT_CONST
 
 // 非终结符的类型定义
-%type <str_val> FuncDef FuncType Block Stmt Number
+%type <ast_val> FuncType FuncDef Block Stmt
+%type <int_val> Number
 
 %%
 
@@ -59,7 +65,8 @@ void yyerror(char **ast, const char *s);
 // 此时我们应该把 FuncDef 返回的结果收集起来, 作为 AST 传给调用 parser 的函数
 // $1 指代规则里第一个符号的返回值, 也就是 FuncDef 的返回值
 CompUnit: FuncDef {
-    *ast = $1;
+    struct CompUnitAST *CompUnit = CompUnit_alloc($1);
+    *ast = (struct BaseAST *)CompUnit;
 };
 
 // FuncDef ::= FuncType IDENT '(' ')' Block;
@@ -67,56 +74,36 @@ CompUnit: FuncDef {
 // 解析完成后, 把这些符号的结果收集起来, 然后拼成一个新的字符串, 作为结果返回
 // $$ 表示非终结符的返回值, 我们可以通过给这个符号赋值的方法来返回结果
 FuncDef: FuncType IDENT '(' ')' Block {
-    char *type  = $1;
-    char *ident = $2;
-    char *block = $5;
-    uint64_t len = strlen(type) + 1 + strlen(ident) + 3 + strlen(block);
-    char *ret_str = malloc(len + 1);
-    if(ret_str == NULL)
+    struct FuncDef *funcdef = FuncDef_alloc($1, $2, $5);
+    if(funcdef == NULL)
         yyerror(NULL, "[FuncDef]: memory not enough");
-    sprintf(ret_str, "%s %s() %s", type, ident, block);
-    free(type);
-    free(ident);
-    free(block);
-    $$ = ret_str;
+    $$ = (struct BaseAST *)funcdef;
 };
 
 // 同上, 不再解释
 FuncType: INT {
-    char *ret_str = strdup("int");
-    if(ret_str == NULL)
+    struct FuncType *functype = FuncType_alloc($1);
+    if(functype == NULL)
         yyerror(NULL, "[FuncType]: memory not enough");
-    $$ = ret_str;
+    $$ = (struct BaseAST *)functype;
 };
 
 Block: '{' Stmt '}' {
-    char *stmt = $2;
-    uint64_t len = 2 + strlen(stmt) + 2;
-    char *ret_str = malloc(len + 1);
-    if(ret_str == NULL)
+    struct Block *block = Block_alloc($2);
+    if(block == NULL)
         yyerror(NULL, "[Block]: memory not enough");
-    sprintf(ret_str, "{ %s }", stmt);
-    free(stmt);
-    $$ = ret_str;
+    $$ = (struct BaseAST *)block;
 };
 
 Stmt: RETURN Number ';' {
-    char *number = $2;
-    uint64_t len = 7 + strlen(number) + 1;
-    char *ret_str = malloc(len + 1);
-    if(ret_str == NULL)
+    struct Stmt *stmt = Stmt_alloc($2);
+    if(stmt == NULL)
         yyerror(NULL, "[Stmt]: memory not enough");
-    sprintf(ret_str, "return %s;", number);
-    free(number);
-    $$ = ret_str;
+    $$ = (struct BaseAST *)stmt;
 };
 
 Number: INT_CONST {
-    char *ret_str = malloc(100);
-    if(ret_str == NULL)
-        yyerror(NULL, "[Stmt]: memory not enough");
-    sprintf(ret_str, "%d", $1);
-    $$ = ret_str;
+    $$ = $1;
 };
 
 %%
@@ -128,7 +115,7 @@ Number: INT_CONST {
 
 // 定义错误处理函数, 其中第二个参数是错误信息
 // parser 如果发生错误 (例如输入的程序出现了语法错误), 就会调用这个函数
-void yyerror(char **ast, const char *s) {
+void yyerror(struct BaseAST **ast, const char *s) {
     (void)ast;
     printf("error: %s\n", s);
 }

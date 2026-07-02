@@ -1,0 +1,119 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include "ast_type.h"
+
+static void Stmt_dump(struct BaseAST *self, int indent){
+    struct Stmt *Stmt = (struct Stmt *)self;
+    printf("StmtAST { %d }", Stmt->int_const);
+}
+
+static void Stmt_free(struct BaseAST *self){
+    struct Stmt *Stmt = (struct Stmt *)self;
+    free(Stmt);
+}
+
+static void Block_dump(struct BaseAST *self, int indent){
+    struct Block *Block = (struct Block *)self;
+    printf("BlockAST { ");
+    Block->stmt->base.dump((struct BaseAST *)Block->stmt, indent + 1);
+    printf(" }");
+}
+
+static void Block_free(struct BaseAST *self){
+    struct Block *Block = (struct Block *)self;
+    Block->stmt->base.free((struct BaseAST *)Block->stmt);
+    free(Block);
+}
+
+static void FuncType_dump(struct BaseAST *self, int indent){
+    struct FuncType *FuncType = (struct FuncType *)self;
+    printf("FuncTypeAST { %s }", FuncType->type);
+}
+
+static void FuncType_free(struct BaseAST *self){
+    struct FuncType *FuncType = (struct FuncType *)self;
+    free(FuncType->type);
+    free(FuncType);
+}
+
+static void FuncDef_dump(struct BaseAST *self, int indent){
+    struct FuncDef *FuncDef = (struct FuncDef *)self;
+    printf("FuncDefAST { ");
+    FuncDef->type->base.dump((struct BaseAST *)FuncDef->type, indent + 1);
+    printf(", %s, ", FuncDef->ident);
+    FuncDef->block->base.dump((struct BaseAST *)FuncDef->block, indent + 1);
+    printf(" }");
+}
+
+static void FuncDef_free(struct BaseAST *self){
+    struct FuncDef *FuncDef = (struct FuncDef *)self;
+    FuncDef->type->base.free((struct BaseAST *)FuncDef->type);
+    free(FuncDef->ident);
+    FuncDef->block->base.free((struct BaseAST *)FuncDef->block);
+    free(FuncDef);
+}
+
+static void CompUnit_dump(struct BaseAST *self, int indent){
+    struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
+    printf("CompUnitAST { ");
+    CompUnitAST->funcdef->base.dump((struct BaseAST *)CompUnitAST->funcdef, indent + 1);
+    printf(" }");
+}
+
+static void CompUnit_free(struct BaseAST *self){
+    struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
+    CompUnitAST->funcdef->base.free((struct BaseAST *)CompUnitAST->funcdef);
+    free(CompUnitAST);
+}
+
+struct Stmt *Stmt_alloc(int int_const){
+    struct Stmt *Stmt = malloc(sizeof(struct Stmt));
+    if(Stmt == NULL)
+        return NULL;
+    Stmt->base.dump = Stmt_dump;
+    Stmt->base.free = Stmt_free;
+    Stmt->int_const = int_const;
+    return Stmt;
+}
+
+struct Block *Block_alloc(struct BaseAST *stmt){
+    struct Block *Block = malloc(sizeof(struct Block));
+    if(Block == NULL)
+        return NULL;
+    Block->base.dump = Block_dump;
+    Block->base.free = Block_free;
+    Block->stmt      = (struct Stmt *)stmt;
+    return Block;
+}
+
+struct FuncType *FuncType_alloc(char *type){
+    struct FuncType *FuncType = malloc(sizeof(struct FuncType));
+    if(FuncType == NULL)
+        return NULL;
+    FuncType->base.dump = FuncType_dump;
+    FuncType->base.free = FuncType_free;
+    FuncType->type      = type;
+    return FuncType;
+}
+
+struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *ident, struct BaseAST *block){
+    struct FuncDef *FuncDef = malloc(sizeof(struct FuncDef));
+    if(FuncDef == NULL)
+        return NULL;
+    FuncDef->base.dump = FuncDef_dump;
+    FuncDef->base.free = FuncDef_free;
+    FuncDef->block     = (struct Block *)block;
+    FuncDef->type      = (struct FuncType *)functype;
+    FuncDef->ident     = ident;
+    return FuncDef;
+}
+
+struct CompUnitAST *CompUnit_alloc(struct BaseAST *funcdef){
+    struct CompUnitAST *CompUnitAST = malloc(sizeof(struct CompUnitAST));
+    if(CompUnitAST == NULL)
+        return NULL;
+    CompUnitAST->base.dump = CompUnit_dump;
+    CompUnitAST->base.free = CompUnit_free;
+    CompUnitAST->funcdef   = (struct FuncDef *)funcdef;
+    return CompUnitAST;
+}

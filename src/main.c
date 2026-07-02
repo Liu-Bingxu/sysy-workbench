@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include <string.h>
+#include "ast_type.h"
 
 // 声明 lexer 的输入, 以及 parser 函数
 // 为什么不引用 sysy.tab.h 呢? 因为首先里面没有 yyin 的定义
@@ -8,7 +8,7 @@
 // 你的代码编辑器/IDE 很可能找不到这个文件, 然后会给你报错 (虽然编译不会出错)
 // 看起来会很烦人, 于是干脆采用这种看起来 dirty 但实际很有效的手段
 extern FILE *yyin;
-extern int yyparse(char **ast);
+extern int yyparse(struct BaseAST **ast);
 
 int main(int argc, const char *argv[]) {
     // 解析命令行参数. 测试脚本/评测平台要求你的编译器能接收如下参数:
@@ -23,11 +23,13 @@ int main(int argc, const char *argv[]) {
     assert(yyin);
 
     // 调用 parser 函数, parser 函数会进一步调用 lexer 解析输入文件的
-    char *ast;
+    struct BaseAST *ast;
     int ret = yyparse(&ast);
     assert(!ret);
 
-    // 输出解析得到的 AST, 其实就是个字符串
-    printf("%s\n", ast);
+    // dump AST
+    ast->dump(ast, 0);
+    printf("\n");
+    ast->free(ast);
     return 0;
 }
