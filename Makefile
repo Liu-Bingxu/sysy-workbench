@@ -11,7 +11,7 @@ FB_EXT := .cpp
 endif
 
 # Flags
-CFLAGS := -Wall -std=c11
+CFLAGS := -Wall -std=gnu11
 CXXFLAGS := -Wall -Wno-register -std=c++17
 FFLAGS :=
 BFLAGS := -d
@@ -62,6 +62,10 @@ INC_FLAGS := $(addprefix -I, $(INC_DIRS))
 DEPS := $(OBJS:.o=.d)
 CPPFLAGS = $(INC_FLAGS) -MMD -MP
 
+all:$(BUILD_DIR)/$(TARGET_EXEC)
+
+docker:
+	@docker run -it --rm -v $(shell cygpath -w "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
 
 # Main target
 $(BUILD_DIR)/$(TARGET_EXEC): $(FB_SRCS) $(OBJS)
