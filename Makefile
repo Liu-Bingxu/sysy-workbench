@@ -76,6 +76,10 @@ all:$(BUILD_DIR)/$(TARGET_EXEC)
 docker:
 	@docker run -it --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
 
+level ?= 1
+test:
+	@docker run -it --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev autotest -koopa -s lv$(level) /root/compiler
+
 gen_compile_commands:
 	@docker run --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev make -n all -C compiler > build.log
 	@compiledb -S --parse build.log
