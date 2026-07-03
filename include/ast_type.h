@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 struct BaseAST{
+    void (*dump_koopa_text)(struct BaseAST *self, int indent, FILE *outfile);
     void (*dump)(struct BaseAST *self, int indent, FILE *outfile);
     void (*free)(struct BaseAST *self);
 };

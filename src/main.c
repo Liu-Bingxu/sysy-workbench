@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "ast_type.h"
 
 // 声明 lexer 的输入, 以及 parser 函数
@@ -10,6 +11,12 @@
 extern FILE *yyin;
 extern int yyparse(struct BaseAST **ast);
 
+enum compile_mode{
+    koopa, // SysY 到 Koopa IR 阶段的功能测试, 此时你的编译器必须向输出文件中输出输入的 SysY 程序编译后的 Koopa IR.
+    riscv, // SysY 到 RISC-V 阶段的功能测试, 此时你的编译器必须向输出文件中输出输入的 SysY 程序编译后的 RISC-V 汇编.
+    perf   // 性能测试, 此时你的编译器必须向输出文件中输出输入的 SysY 程序编译后的 RISC-V 汇编.
+};
+
 int main(int argc, const char *argv[]) {
     // 解析命令行参数. 测试脚本/评测平台要求你的编译器能接收如下参数:
     // compiler 模式 输入文件 -o 输出文件
@@ -18,17 +25,44 @@ int main(int argc, const char *argv[]) {
     const char *input  = argv[2];
     const char *output = argv[4];
 
+    enum compile_mode compile_mode = 0;
+    if(strcmp(mode, "-koopa") == 0)
+        compile_mode = koopa;
+    else if(strcmp(mode, "-riscv") == 0)
+        compile_mode = riscv;
+    else if(strcmp(mode, "-perf") == 0)
+        compile_mode = perf;
+    else{
+        printf("compile_mode error: Unkown mode %s\n", mode);
+        return -1;
+    }
+
+    if(strcmp(argv[3], "-o") != 0){
+        printf("compile cmdline error, the three token isn't '-o'\n");
+        return -1;
+    }
+
     // 打开输入文件, 并且指定 lexer 在解析的时候读取这个文件
     yyin = fopen(input, "r");
     assert(yyin);
+
+    // 打开输出文件
+    FILE *outfile = fopen(output, "w");
+    assert(outfile);
 
     // 调用 parser 函数, parser 函数会进一步调用 lexer 解析输入文件的
     struct BaseAST *ast;
     int ret = yyparse(&ast);
     assert(!ret);
 
-    // dump AST
-    ast->dump(ast, 0, stdout);
+    switch (compile_mode) {
+        case koopa:
+            ast->dump_koopa_text(ast, 0, outfile);
+            break;
+        default:
+            fprintf(stderr, "Now only can use koopa mode\n");
+            return -1;
+    }
     ast->free(ast);
     return 0;
 }
