@@ -23,8 +23,9 @@
 /* 对于 Flex, 这里可以定义某个符号对应的正则表达式 */
 
 /* 空白符和注释 */
-WhiteSpace    [ \t\n\r]*
-LineComment   "//".*
+WhiteSpace              [ \t\n\r]*
+LineComment_multiline   "/*".*"*/"
+LineComment_oneline     "//".*
 
 /* 标识符 */
 Identifier    [a-zA-Z_][a-zA-Z0-9_]*
@@ -39,8 +40,9 @@ Hexadecimal   0[xX][0-9a-fA-F]+
 
 %%
 
-{WhiteSpace}    { /* 忽略, 不做任何操作 */ }
-{LineComment}   { /* 忽略, 不做任何操作 */ }
+{WhiteSpace}            { /* 忽略, 不做任何操作 */ }
+{LineComment_multiline} { /* 忽略, 不做任何操作 */ }
+{LineComment_oneline}   { /* 忽略, 不做任何操作 */ }
 
 "int"           { yylval.str_val = strdup(yytext); return INT; }
 "return"        { return RETURN; }
