@@ -28,7 +28,7 @@ int main(int argc, const char *argv[]) {
     assert(!ret);
 
     // dump AST
-    ast->dump(ast, 0);
+    ast->dump(ast, 0, stdout);
     ast->free(ast);
     return 0;
 }

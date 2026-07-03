@@ -1,8 +1,10 @@
 #ifndef __AST_TYPE_H__
 #define __AST_TYPE_H__
 
+#include <stdio.h>
+
 struct BaseAST{
-    void (*dump)(struct BaseAST *self, int indent);
+    void (*dump)(struct BaseAST *self, int indent, FILE *outfile);
     void (*free)(struct BaseAST *self);
 };
 
