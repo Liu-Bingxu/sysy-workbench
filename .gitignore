@@ -3,3 +3,4 @@
 /debug
 /.vscode
 compile_commands.json
+.clangd
