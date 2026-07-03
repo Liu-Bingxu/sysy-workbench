@@ -29,7 +29,6 @@ int main(int argc, const char *argv[]) {
 
     // dump AST
     ast->dump(ast, 0);
-    printf("\n");
     ast->free(ast);
     return 0;
 }

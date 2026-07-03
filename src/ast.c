@@ -2,9 +2,16 @@
 #include <stdlib.h>
 #include "ast_type.h"
 
+static void dump_indent(int indent){
+    for(; indent > 0; indent--)
+        printf("    ");
+}
+
 static void Stmt_dump(struct BaseAST *self, int indent){
     struct Stmt *Stmt = (struct Stmt *)self;
-    printf("StmtAST { %d }", Stmt->int_const);
+    dump_indent(indent); printf("Stmt { \n");
+    dump_indent(indent + 1); printf("num: %d\n", Stmt->int_const);
+    dump_indent(indent); printf("}\n");
 }
 
 static void Stmt_free(struct BaseAST *self){
@@ -14,9 +21,9 @@ static void Stmt_free(struct BaseAST *self){
 
 static void Block_dump(struct BaseAST *self, int indent){
     struct Block *Block = (struct Block *)self;
-    printf("BlockAST { ");
+    dump_indent(indent); printf("Block { \n");
     Block->stmt->base.dump((struct BaseAST *)Block->stmt, indent + 1);
-    printf(" }");
+    dump_indent(indent); printf("}\n");
 }
 
 static void Block_free(struct BaseAST *self){
@@ -27,7 +34,7 @@ static void Block_free(struct BaseAST *self){
 
 static void FuncType_dump(struct BaseAST *self, int indent){
     struct FuncType *FuncType = (struct FuncType *)self;
-    printf("FuncTypeAST { %s }", FuncType->type);
+    dump_indent(indent);  printf("FuncType: %s,\n", FuncType->type);
 }
 
 static void FuncType_free(struct BaseAST *self){
@@ -38,11 +45,11 @@ static void FuncType_free(struct BaseAST *self){
 
 static void FuncDef_dump(struct BaseAST *self, int indent){
     struct FuncDef *FuncDef = (struct FuncDef *)self;
-    printf("FuncDefAST { ");
+    dump_indent(indent); printf("FuncDef { \n");
     FuncDef->type->base.dump((struct BaseAST *)FuncDef->type, indent + 1);
-    printf(", %s, ", FuncDef->ident);
+    dump_indent(indent + 1); printf("ident: \"%s\",\n", FuncDef->ident);
     FuncDef->block->base.dump((struct BaseAST *)FuncDef->block, indent + 1);
-    printf(" }");
+    dump_indent(indent); printf("},\n");
 }
 
 static void FuncDef_free(struct BaseAST *self){
@@ -55,9 +62,9 @@ static void FuncDef_free(struct BaseAST *self){
 
 static void CompUnit_dump(struct BaseAST *self, int indent){
     struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
-    printf("CompUnitAST { ");
+    dump_indent(indent); printf("CompUnit { \n");
     CompUnitAST->funcdef->base.dump((struct BaseAST *)CompUnitAST->funcdef, indent + 1);
-    printf(" }");
+    dump_indent(indent); printf("}\n");
 }
 
 static void CompUnit_free(struct BaseAST *self){
