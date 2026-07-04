@@ -55,6 +55,7 @@ static void Block_free(struct BaseAST *self){
 }
 
 static void FuncType_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
+    (void)indent;
     struct FuncType *FuncType = (struct FuncType *)self;
     fprintf(outfile, "%s", koopa_type_str(FuncType->type));
 }

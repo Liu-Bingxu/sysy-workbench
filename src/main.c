@@ -59,6 +59,8 @@ int main(int argc, const char *argv[]) {
         case koopa:
             ast->dump_koopa_text(ast, 0, outfile);
             break;
+        case riscv:
+        case perf:
         default:
             fprintf(stderr, "Now only can use koopa mode\n");
             return -1;
