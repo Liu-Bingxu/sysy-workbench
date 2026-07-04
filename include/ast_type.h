@@ -2,6 +2,7 @@
 #define __AST_TYPE_H__
 
 #include <stdio.h>
+#include "dynamic_list.h"
 
 struct BaseAST{
     void (*dump_koopa_text)(struct BaseAST *self, int indent, FILE *outfile);
@@ -16,7 +17,7 @@ struct Stmt{
 
 struct Block{
     struct BaseAST base;
-    struct Stmt    *stmt;
+    dynamic_list_t  stmt;
 };
 
 struct FuncType{
@@ -33,7 +34,7 @@ struct FuncDef{
 
 struct CompUnitAST{
     struct BaseAST base;
-    struct FuncDef *funcdef;
+    dynamic_list_t funcdef;
 };
 
 struct Stmt *Stmt_alloc(int int_const);

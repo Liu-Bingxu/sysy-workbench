@@ -38,19 +38,32 @@ static void Block_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfil
     struct Block *Block = (struct Block *)self;
     // TODO 现在认为只有一个基本块
     dump_indent(outfile, indent); fprintf(outfile, "%%entry:\n");
-    Block->stmt->base.dump_koopa_text((struct BaseAST *)Block->stmt, indent + 1, outfile);
+    void **objp = NULL;
+    dyn_list_for_each(&Block->stmt, objp){
+        struct Stmt *stmt = (struct Stmt *)(*objp);
+        stmt->base.dump_koopa_text((struct BaseAST *)stmt, indent + 1, outfile);
+    }
 }
 
 static void Block_dump(struct BaseAST *self, int indent, FILE *outfile){
     struct Block *Block = (struct Block *)self;
     dump_indent(outfile, indent); fprintf(outfile, "Block { \n");
-    Block->stmt->base.dump((struct BaseAST *)Block->stmt, indent + 1, outfile);
+    void **objp = NULL;
+    dyn_list_for_each(&Block->stmt, objp){
+        struct Stmt *stmt = (struct Stmt *)(*objp);
+        stmt->base.dump((struct BaseAST *)stmt, indent + 1, outfile);
+    }
     dump_indent(outfile, indent); fprintf(outfile, "}\n");
 }
 
 static void Block_free(struct BaseAST *self){
     struct Block *Block = (struct Block *)self;
-    Block->stmt->base.free((struct BaseAST *)Block->stmt);
+    void **objp = NULL;
+    dyn_list_for_each(&Block->stmt, objp){
+        struct Stmt *stmt = (struct Stmt *)(*objp);
+        stmt->base.free((struct BaseAST *)stmt);
+    }
+    dyn_list_del(&Block->stmt);
     free(Block);
 }
 
@@ -99,19 +112,32 @@ static void FuncDef_free(struct BaseAST *self){
 
 static void CompUnit_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
     struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
-    CompUnitAST->funcdef->base.dump_koopa_text((struct BaseAST *)CompUnitAST->funcdef, indent, outfile);
+    void **FuncDef_objp = NULL;
+    dyn_list_for_each(&CompUnitAST->funcdef, FuncDef_objp){
+        struct FuncDef *funcdef = (struct FuncDef *)(*FuncDef_objp);
+        funcdef->base.dump_koopa_text((struct BaseAST *)funcdef, indent, outfile);
+    }
 }
 
 static void CompUnit_dump(struct BaseAST *self, int indent, FILE *outfile){
     struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
     dump_indent(outfile, indent); fprintf(outfile, "CompUnit { \n");
-    CompUnitAST->funcdef->base.dump((struct BaseAST *)CompUnitAST->funcdef, indent + 1, outfile);
+    void **FuncDef_objp = NULL;
+    dyn_list_for_each(&CompUnitAST->funcdef, FuncDef_objp){
+        struct FuncDef *funcdef = (struct FuncDef *)(*FuncDef_objp);
+        funcdef->base.dump((struct BaseAST *)funcdef, indent + 1, outfile);
+    }
     dump_indent(outfile, indent); fprintf(outfile, "}\n");
 }
 
 static void CompUnit_free(struct BaseAST *self){
     struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
-    CompUnitAST->funcdef->base.free((struct BaseAST *)CompUnitAST->funcdef);
+    void **FuncDef_objp = NULL;
+    dyn_list_for_each(&CompUnitAST->funcdef, FuncDef_objp){
+        struct FuncDef *funcdef = (struct FuncDef *)(*FuncDef_objp);
+        funcdef->base.free((struct BaseAST *)funcdef);
+    }
+    dyn_list_del(&CompUnitAST->funcdef);
     free(CompUnitAST);
 }
 
@@ -133,7 +159,8 @@ struct Block *Block_alloc(struct BaseAST *stmt){
     Block->base.dump_koopa_text = Block_dump_koopa_text;
     Block->base.dump = Block_dump;
     Block->base.free = Block_free;
-    Block->stmt      = (struct Stmt *)stmt;
+    dyn_list_init(&Block->stmt);
+    dyn_list_push_linear(&Block->stmt, stmt, 1);
     return Block;
 }
 
@@ -168,6 +195,7 @@ struct CompUnitAST *CompUnit_alloc(struct BaseAST *funcdef){
     CompUnitAST->base.dump_koopa_text = CompUnit_dump_koopa_text;
     CompUnitAST->base.dump = CompUnit_dump;
     CompUnitAST->base.free = CompUnit_free;
-    CompUnitAST->funcdef   = (struct FuncDef *)funcdef;
+    dyn_list_init(&CompUnitAST->funcdef);
+    dyn_list_push_linear(&CompUnitAST->funcdef, funcdef, 1);
     return CompUnitAST;
 }
