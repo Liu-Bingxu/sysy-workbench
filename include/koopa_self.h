@@ -1,0 +1,121 @@
+#ifndef __KOOPA_SELF_H__
+#define __KOOPA_SELF_H__
+
+// 自己写的koopa ir库
+#include <stdint.h>
+#include "ast_type.h"
+
+enum Koopa_type_enum{
+    /// 32-bit integer.
+    KOOPA_RTT_INT32,
+    /// Unit (void).
+    KOOPA_RTT_UNIT,
+    /// Array (with base type and length).
+    KOOPA_RTT_ARRAY,
+    /// Pointer (with base type).
+    KOOPA_RTT_POINTER,
+};
+
+struct Koopa_type{
+    enum Koopa_type_enum type;
+};
+
+struct Koopa_type_array{
+    enum Koopa_type_enum type;
+    enum Koopa_type_enum basic_type;
+    uint64_t             len;
+};
+
+struct Koopa_type_point{
+    enum Koopa_type_enum type;
+    struct Koopa_type    *basic_type;
+};
+
+struct Koopa_Paramter{
+    struct Koopa_type   *type;
+    char                *name;
+};
+
+struct Koopa_Integer{
+    int32_t value;
+};
+
+struct Koopa_Return{
+    int32_t value;
+};
+
+enum Koopa_Value_kind{
+    /// Integer constant.
+    KOOPA_RVT_INTEGER,
+    /// Zero initializer.
+    KOOPA_RVT_ZERO_INIT,
+    /// Undefined value.
+    KOOPA_RVT_UNDEF,
+    /// Aggregate constant.
+    KOOPA_RVT_AGGREGATE,
+    /// Function argument reference.
+    KOOPA_RVT_FUNC_ARG_REF,
+    /// Basic block argument reference.
+    KOOPA_RVT_BLOCK_ARG_REF,
+    /// Local memory allocation.
+    KOOPA_RVT_ALLOC,
+    /// Global memory allocation.
+    KOOPA_RVT_GLOBAL_ALLOC,
+    /// Memory load.
+    KOOPA_RVT_LOAD,
+    /// Memory store.
+    KOOPA_RVT_STORE,
+    /// Pointer calculation.
+    KOOPA_RVT_GET_PTR,
+    /// Element pointer calculation.
+    KOOPA_RVT_GET_ELEM_PTR,
+    /// Binary operation.
+    KOOPA_RVT_BINARY,
+    /// Conditional branch.
+    KOOPA_RVT_BRANCH,
+    /// Unconditional jump.
+    KOOPA_RVT_JUMP,
+    /// Function call.
+    KOOPA_RVT_CALL,
+    /// Function return.
+    KOOPA_RVT_RETURN,
+};
+
+struct Koopa_Value{
+    enum Koopa_Value_kind kind;
+    union{
+        struct Koopa_Integer Integer;
+        struct Koopa_Return  Return;
+    };
+};
+
+struct Koopa_Basic_block{
+    char                *name;
+    dynamic_list_t      value_dyn_list;
+};
+
+struct Koopa_Function{
+    char                *name;
+    struct Koopa_type   *type;
+    dynamic_list_t      paramter_dyn_list;
+    dynamic_list_t      block_dyn_list;
+};
+
+struct Koopa_Func_list{
+    dynamic_list_t      func_dyn_list;
+};
+
+struct Koopa_Global_Values{
+    dynamic_list_t      value_dyn_list;
+};
+
+struct Koopa_Program{
+    struct Koopa_Global_Values global_value;
+    struct Koopa_Func_list     func_list;
+};
+
+int  Koopa_self_Program_parser(struct CompUnitAST *ast, struct Koopa_Program **Programp);
+void Koopa_self_Program_destory(struct Koopa_Program *Program);
+void Koopa_self_Program_dump(struct Koopa_Program *Program, FILE *outfile);
+
+#endif // KOOPA_SELF

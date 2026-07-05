@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ast_type.h"
+#include "koopa_self.h"
 
 // 声明 lexer 的输入, 以及 parser 函数
 // 为什么不引用 sysy.tab.h 呢? 因为首先里面没有 yyin 的定义
@@ -57,7 +58,15 @@ int main(int argc, const char *argv[]) {
 
     switch (compile_mode) {
         case koopa:
-            ast->dump_koopa_text(ast, 0, outfile);
+            // ast->dump_koopa_text(ast, 0, outfile);
+            struct Koopa_Program *Program = NULL;
+            ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
+            if(ret != 0){
+                printf("error in Koopa_self_Program_parser %d\n", ret);
+                assert(0);
+            }
+            Koopa_self_Program_dump(Program, outfile);
+            Koopa_self_Program_destory(Program);
             break;
         case riscv:
         case perf:
