@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
+#include "util.h"
 #include "koopa_self.h"
 
 static void dump_indent(FILE *outfile, int indent){
@@ -13,7 +14,7 @@ static struct Koopa_type *AST2Koopa_type(struct FuncType *ast_type){
         printf("[AST2Koopa_type]: malloc error\n");
         abort();
     }
-    type->type = KOOPA_RTT_INT32;
+    type->type = KOOPA_SELF_RTT_INT32;
     // TODO 现在没有其他类型
     (void)ast_type;
     return type;
@@ -42,7 +43,7 @@ static int Koopa_parser_block(struct Block *Block, dynamic_list_t *koopa_block_l
             printf("[Koopa_parser_block]: malloc error\n");
             abort();
         }
-        value->kind = KOOPA_RVT_RETURN;
+        value->kind = KOOPA_SELF_RVT_RETURN;
         value->Return.value = stmt->int_const;
         dyn_list_push_linear(&Basic_block->value_dyn_list, value, 1);
         dyn_list_push_linear(koopa_block_list, Basic_block, 1);
@@ -57,22 +58,11 @@ static int Koopa_parser_func_def_list(dynamic_list_t *funcdef_list, dynamic_list
         struct Koopa_Function *func_def = malloc(sizeof(struct Koopa_Function));
         if(func_def == NULL)
             return -1;
-        int n = snprintf(NULL, 0, "@%s", funcdef->ident);
-        if(n < 0){
-            printf("[Koopa_parser_func_def_list]: first snprintf error\n");
+        func_def->name = (char *)koopa_copy_name(name_symbol, funcdef->ident);
+        if(func_def->name == NULL){
+            printf("[Koopa_parser_func_def_list]: koopa_copy_name error\n");
             abort();
         }
-        char *name = malloc((size_t)n +1);
-        if(name == NULL){
-            printf("[Koopa_parser_func_def_list]: malloc error\n");
-            abort();
-        }
-        int new_n = snprintf(name, (size_t)n + 1, "@%s", funcdef->ident);
-        if(new_n != n){
-            printf("[Koopa_parser_func_def_list]: second snprintf error\n");
-            abort();
-        }
-        func_def->name = name;
         func_def->type = AST2Koopa_type(funcdef->type);
         // TODO 现在没有函数参数
         dyn_list_init(&func_def->paramter_dyn_list);
@@ -100,7 +90,7 @@ int Koopa_self_Program_parser(struct CompUnitAST *ast, struct Koopa_Program **Pr
 }
 
 static void Koopa_self_type_destory(struct Koopa_type *type){
-    if(type->type == KOOPA_RTT_POINTER){
+    if(type->type == KOOPA_SELF_RTT_POINTER){
         struct Koopa_type_point *point = (struct Koopa_type_point *)type;
         Koopa_self_type_destory(point->basic_type);
     }
@@ -174,7 +164,7 @@ void Koopa_self_Program_destory(struct Koopa_Program *Program){
 }
 
 static void Koopa_self_type_dump(struct Koopa_type *type, FILE *outfile){
-    if(type->type != KOOPA_RTT_INT32){
+    if(type->type != KOOPA_SELF_RTT_INT32){
         printf("Now don't support other type(not i32)\n");
         abort();
     }
@@ -182,7 +172,7 @@ static void Koopa_self_type_dump(struct Koopa_type *type, FILE *outfile){
 }
 
 static void Koopa_self_value_dump(struct Koopa_Value *value, FILE *outfile, int indent){
-    if(value->kind != KOOPA_RVT_RETURN){
+    if(value->kind != KOOPA_SELF_RVT_RETURN){
         printf("Now don't support other type(not return)\n");
         abort();
     }

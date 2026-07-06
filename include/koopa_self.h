@@ -7,13 +7,13 @@
 
 enum Koopa_type_enum{
     /// 32-bit integer.
-    KOOPA_RTT_INT32,
+    KOOPA_SELF_RTT_INT32,
     /// Unit (void).
-    KOOPA_RTT_UNIT,
+    KOOPA_SELF_RTT_UNIT,
     /// Array (with base type and length).
-    KOOPA_RTT_ARRAY,
+    KOOPA_SELF_RTT_ARRAY,
     /// Pointer (with base type).
-    KOOPA_RTT_POINTER,
+    KOOPA_SELF_RTT_POINTER,
 };
 
 struct Koopa_type{
@@ -46,39 +46,39 @@ struct Koopa_Return{
 
 enum Koopa_Value_kind{
     /// Integer constant.
-    KOOPA_RVT_INTEGER,
+    KOOPA_SELF_RVT_INTEGER,
     /// Zero initializer.
-    KOOPA_RVT_ZERO_INIT,
+    KOOPA_SELF_RVT_ZERO_INIT,
     /// Undefined value.
-    KOOPA_RVT_UNDEF,
+    KOOPA_SELF_RVT_UNDEF,
     /// Aggregate constant.
-    KOOPA_RVT_AGGREGATE,
+    KOOPA_SELF_RVT_AGGREGATE,
     /// Function argument reference.
-    KOOPA_RVT_FUNC_ARG_REF,
+    KOOPA_SELF_RVT_FUNC_ARG_REF,
     /// Basic block argument reference.
-    KOOPA_RVT_BLOCK_ARG_REF,
+    KOOPA_SELF_RVT_BLOCK_ARG_REF,
     /// Local memory allocation.
-    KOOPA_RVT_ALLOC,
+    KOOPA_SELF_RVT_ALLOC,
     /// Global memory allocation.
-    KOOPA_RVT_GLOBAL_ALLOC,
+    KOOPA_SELF_RVT_GLOBAL_ALLOC,
     /// Memory load.
-    KOOPA_RVT_LOAD,
+    KOOPA_SELF_RVT_LOAD,
     /// Memory store.
-    KOOPA_RVT_STORE,
+    KOOPA_SELF_RVT_STORE,
     /// Pointer calculation.
-    KOOPA_RVT_GET_PTR,
+    KOOPA_SELF_RVT_GET_PTR,
     /// Element pointer calculation.
-    KOOPA_RVT_GET_ELEM_PTR,
+    KOOPA_SELF_RVT_GET_ELEM_PTR,
     /// Binary operation.
-    KOOPA_RVT_BINARY,
+    KOOPA_SELF_RVT_BINARY,
     /// Conditional branch.
-    KOOPA_RVT_BRANCH,
+    KOOPA_SELF_RVT_BRANCH,
     /// Unconditional jump.
-    KOOPA_RVT_JUMP,
+    KOOPA_SELF_RVT_JUMP,
     /// Function call.
-    KOOPA_RVT_CALL,
+    KOOPA_SELF_RVT_CALL,
     /// Function return.
-    KOOPA_RVT_RETURN,
+    KOOPA_SELF_RVT_RETURN,
 };
 
 struct Koopa_Value{
