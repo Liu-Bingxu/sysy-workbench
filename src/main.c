@@ -1,8 +1,11 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include "util.h"
 #include "ast_type.h"
 #include "koopa_self.h"
+#include "riscv_asm.h"
 
 // 声明 lexer 的输入, 以及 parser 函数
 // 为什么不引用 sysy.tab.h 呢? 因为首先里面没有 yyin 的定义
@@ -56,10 +59,11 @@ int main(int argc, const char *argv[]) {
     int ret = yyparse(&ast);
     assert(!ret);
 
+    struct Koopa_Program *Program = NULL;
+
     switch (compile_mode) {
         case koopa:
             // ast->dump_koopa_text(ast, 0, outfile);
-            struct Koopa_Program *Program = NULL;
             ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
             if(ret != 0){
                 printf("error in Koopa_self_Program_parser %d\n", ret);
@@ -69,11 +73,40 @@ int main(int argc, const char *argv[]) {
             Koopa_self_Program_destory(Program);
             break;
         case riscv:
+            ;
+            FILE *tempfile = tmpfile();
+            ast->dump_koopa_text(ast, 0, tempfile);
+            // ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
+            // if(ret != 0){
+            //     printf("error in Koopa_self_Program_parser %d\n", ret);
+            //     assert(0);
+            // }
+            // Koopa_self_Program_dump(Program, tempfile);
+            // Koopa_self_Program_destory(Program);
+            const char *str = koopa_read_from_file(tempfile);
+            fclose(tempfile);
+            koopa_program_t Koopa_Program;
+            koopa_error_code_t code = koopa_parse_from_string(str, &Koopa_Program);
+            assert(code == KOOPA_EC_SUCCESS);  // 确保解析时没有出错
+            free((void *)str);
+            // 创建一个 raw program builder, 用来构建 raw program
+            koopa_raw_program_builder_t builder = koopa_new_raw_program_builder();
+            koopa_raw_program_t raw_program = koopa_build_raw_program(builder, Koopa_Program);
+            koopa_delete_program(Koopa_Program);
+            ret = riscv_asm_dump_file(&raw_program, outfile);
+            if(ret != 0){
+                printf("riscv_asm_dump_file error\n");
+                abort();
+            }
+            koopa_delete_raw_program_builder(builder);
+            break;
         case perf:
         default:
-            fprintf(stderr, "Now only can use koopa mode\n");
+            fprintf(stderr, "Now don't support perf mode\n");
             return -1;
     }
     ast->free(ast);
+    fclose(yyin);
+    fclose(outfile);
     return 0;
 }
