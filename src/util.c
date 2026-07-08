@@ -3,6 +3,25 @@
 #include <assert.h>
 #include "util.h"
 
+const char *koopa_num2str(int num){
+    int n = snprintf(NULL, 0, "%d", num);
+    if(n < 0){
+        printf("[koopa_num2str]: first snprintf error\n");
+        abort();
+    }
+    char *str = malloc((size_t)n +1);
+    if(str == NULL){
+        printf("[koopa_num2str]: malloc error\n");
+        abort();
+    }
+    int new_n = snprintf(str, (size_t)n +1, "%d", num);
+    if(new_n != n){
+        printf("[koopa_num2str]: second snprintf error\n");
+        abort();
+    }
+    return str;
+}
+
 const char *koopa_copy_name(int is_temp, const char *name){
     int n = -1;
     if(is_temp)

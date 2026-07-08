@@ -2,7 +2,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#include "util.h"
 #include "ast_type.h"
+
+static int get_temp_label_num(void){
+    static int num = -1;
+    num++;
+    return num;
+}
 
 static const char *koopa_type_str(char *type){
     if(strcmp(type, "int") == 0)
@@ -17,20 +24,148 @@ static void dump_indent(FILE *outfile, int indent){
         fprintf(outfile, "    ");
 }
 
+const char *op2str(Value_op_type_enum_t op){
+    #define _op2str(code) [Value_op_##code] = #code
+    static const char *op2str_table[] = {
+        _op2str(ne),
+        _op2str(eq),
+        _op2str(gt),
+        _op2str(lt),
+        _op2str(ge),
+        _op2str(le),
+        _op2str(add),
+        _op2str(sub),
+        _op2str(mul),
+        _op2str(div),
+        _op2str(mod),
+        _op2str(and),
+        _op2str(or),
+        _op2str(xor),
+        _op2str(shl),
+        _op2str(shr),
+        _op2str(sar),
+    };
+    return op2str_table[op];
+}
+
+const char *op2printop(Value_op_type_enum_t op){
+    #define _op2printop(code) [Value_op_##code]
+    static const char *op2printop_table[] = {
+        _op2printop(ne) = "!=",
+        _op2printop(eq) = "==",
+        _op2printop(gt) = ">",
+        _op2printop(lt) = "<",
+        _op2printop(ge) = ">=",
+        _op2printop(le) = "<=",
+        _op2printop(add) = "+",
+        _op2printop(sub) = "-",
+        _op2printop(mul) = "*",
+        _op2printop(div) = "/",
+        _op2printop(mod) = "%",
+        _op2printop(and) = "&",
+        _op2printop(or)  = "|",
+        _op2printop(xor) = "^",
+        _op2printop(shl) = "<<",
+        _op2printop(shr) = ">>",
+        _op2printop(sar) = ">>>",
+    };
+    return op2printop_table[op];
+}
+
+static void Value_Integer_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
+    struct Value_Integer *value = (struct Value_Integer *)self;
+    if(!value->base.name){
+        char *str = (char *)koopa_num2str(get_temp_label_num());
+        value->base.name = koopa_copy_name(temp_symbol, str);
+        free(str);
+    }
+    dump_indent(outfile, indent); fprintf(outfile, "%s = %d\n", value->base.name, value->integer);
+}
+
+static void Value_Integer_dump(struct BaseAST *self, int indent, FILE *outfile){
+    (void)indent;
+    struct Value_Integer *value = (struct Value_Integer *)self;
+    fprintf(outfile, "%d", value->integer);
+}
+
+static void Value_Integer_free(struct BaseAST *self){
+    struct Value_Integer *value = (struct Value_Integer *)self;
+    if(value->base.name)
+        free((void *)value->base.name);
+    free(value);
+}
+
+static void Value_operation_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
+    struct Value_operation *value = (struct Value_operation *)self;
+    if(!value->base.name){
+        char *str = (char *)koopa_num2str(get_temp_label_num());
+        value->base.name = koopa_copy_name(temp_symbol, str);
+        free(str);
+    }
+    if(value->left->type != Value_Integer)
+        value->left->base.dump_koopa_text((struct BaseAST *)value->left, indent, outfile);
+    if(value->right->type != Value_Integer)
+        value->right->base.dump_koopa_text((struct BaseAST *)value->right, indent, outfile);
+    dump_indent(outfile, indent); 
+    fprintf(outfile, "%s = %s ", value->base.name, op2str(value->op_type));
+    if(value->left->type == Value_Integer)
+        fprintf(outfile, "%d, ", ((struct Value_Integer *)value->left)->integer);
+    else
+        fprintf(outfile, "%s, ", value->left->name);
+    if(value->right->type == Value_Integer)
+        fprintf(outfile, "%d\n", ((struct Value_Integer *)value->right)->integer);
+    else
+        fprintf(outfile, "%s\n", value->right->name);
+}
+
+static void Value_operation_dump(struct BaseAST *self, int indent, FILE *outfile){
+    (void)indent;
+    struct Value_operation *value = (struct Value_operation *)self;
+    fprintf(outfile, "(");
+    value->left->base.dump((struct BaseAST *)value->left, indent, outfile);
+    fprintf(outfile, " %s ", op2printop(value->op_type));
+    value->right->base.dump((struct BaseAST *)value->right, indent, outfile);
+    fprintf(outfile, ")");
+}
+
+static void Value_operation_free(struct BaseAST *self){
+    struct Value_operation *value = (struct Value_operation *)self;
+    value->left->base.free((struct BaseAST *)value->left);
+    value->right->base.free((struct BaseAST *)value->right);
+    if(value->base.name)
+        free((void *)value->base.name);
+    free(value);
+}
+
 static void Stmt_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
     struct Stmt *Stmt = (struct Stmt *)self;
-    dump_indent(outfile, indent); fprintf(outfile, "ret %d\n", Stmt->int_const);
+    switch (Stmt->ret_value->type) {
+        case Value_Integer:
+            dump_indent(outfile, indent); fprintf(outfile, "ret %d\n", ((struct Value_Integer *)Stmt->ret_value)->integer);
+            break;
+        case Value_operation:
+            Stmt->ret_value->base.dump_koopa_text((struct BaseAST *)Stmt->ret_value, indent, outfile);
+            dump_indent(outfile, indent); fprintf(outfile, "ret %s\n", Stmt->ret_value->name);
+            break;
+        default:
+            printf("Unkown type error\n");
+            abort();
+            break;
+    }
 }
 
 static void Stmt_dump(struct BaseAST *self, int indent, FILE *outfile){
     struct Stmt *Stmt = (struct Stmt *)self;
     dump_indent(outfile, indent); fprintf(outfile, "Stmt { \n");
-    dump_indent(outfile, indent + 1); fprintf(outfile, "num: %d\n", Stmt->int_const);
+    dump_indent(outfile, indent + 1); fprintf(outfile, "num: ");
+    Stmt->ret_value->base.dump((struct BaseAST *)Stmt->ret_value, indent, outfile);
+    fprintf(outfile, "\n");
     dump_indent(outfile, indent); fprintf(outfile, "}\n");
 }
 
 static void Stmt_free(struct BaseAST *self){
     struct Stmt *Stmt = (struct Stmt *)self;
+    Stmt->ret_value->base.free((struct BaseAST *)Stmt->ret_value);
     free(Stmt);
 }
 
@@ -141,14 +276,42 @@ static void CompUnit_free(struct BaseAST *self){
     free(CompUnitAST);
 }
 
-struct Stmt *Stmt_alloc(int int_const){
+struct Value_Integer *Value_Integer_alloc(int int_const, const char *name){
+    struct Value_Integer *Value = malloc(sizeof(struct Value_Integer));
+    if(Value == NULL)
+        return NULL;
+    Value->base.base.dump_koopa_text = Value_Integer_dump_koopa_text;
+    Value->base.base.dump   = Value_Integer_dump;
+    Value->base.base.free   = Value_Integer_free;
+    Value->base.type        = Value_Integer;
+    Value->base.name        = name;
+    Value->integer          = int_const;
+    return Value;
+}
+
+struct Value_operation *Value_operation_alloc(struct BaseAST *left, struct BaseAST *right, Value_op_type_enum_t op, const char *name){
+    struct Value_operation *Value = malloc(sizeof(struct Value_operation));
+    if(Value == NULL)
+        return NULL;
+    Value->base.base.dump_koopa_text = Value_operation_dump_koopa_text;
+    Value->base.base.dump   = Value_operation_dump;
+    Value->base.base.free   = Value_operation_free;
+    Value->base.type        = Value_operation;
+    Value->base.name        = name;
+    Value->left             = (struct Value *)left;
+    Value->right            = (struct Value *)right;
+    Value->op_type          = op;
+    return Value;
+}
+
+struct Stmt *Stmt_alloc(struct BaseAST *value){
     struct Stmt *Stmt = malloc(sizeof(struct Stmt));
     if(Stmt == NULL)
         return NULL;
     Stmt->base.dump_koopa_text = Stmt_dump_koopa_text;
     Stmt->base.dump = Stmt_dump;
     Stmt->base.free = Stmt_free;
-    Stmt->int_const = int_const;
+    Stmt->ret_value = (struct Value *)value;
     return Stmt;
 }
 

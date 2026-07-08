@@ -22,7 +22,7 @@ struct Koopa_type{
 
 struct Koopa_type_array{
     enum Koopa_type_enum type;
-    enum Koopa_type_enum basic_type;
+    struct Koopa_type    *basic_type;
     uint64_t             len;
 };
 
@@ -40,8 +40,14 @@ struct Koopa_Integer{
     int32_t value;
 };
 
+struct Koopa_Operation{
+    Value_op_type_enum_t op_type;
+    struct Koopa_Value *left;
+    struct Koopa_Value *right;
+};
+
 struct Koopa_Return{
-    int32_t value;
+    struct Koopa_Value *value;
 };
 
 enum Koopa_Value_kind{
@@ -83,10 +89,12 @@ enum Koopa_Value_kind{
 
 struct Koopa_Value{
     enum Koopa_Value_kind kind;
+    const char            *name;
     union{
         struct Koopa_Integer Integer;
+        struct Koopa_Operation Operation;
         struct Koopa_Return  Return;
-    };
+    }data;
 };
 
 struct Koopa_Basic_block{

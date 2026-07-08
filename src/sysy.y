@@ -45,14 +45,14 @@ void yyerror(struct BaseAST **ast, const char *s);
 
 // lexer 返回的所有 token 种类的声明
 // 注意 IDENT 和 INT_CONST 会返回 token 的值, 分别对应 str_val 和 int_val
-%token  RETURN
+%token  RETURN GE LE EQ NE AND OR
 %token <str_val> INT
 %token <str_val> IDENT
 %token <int_val> INT_CONST
 
 // 非终结符的类型定义
-%type <ast_val> FuncType FuncDef Block Stmt
-%type <int_val> Number
+%type <ast_val> FuncType FuncDef Block Stmt Number
+%type <ast_val> Exp PrimaryExp UnaryExp MulExp AddExp RelExp EqExp LogicExp
 
 %%
 
@@ -95,15 +95,220 @@ Block: '{' Stmt '}' {
     $$ = (struct BaseAST *)block;
 };
 
-Stmt: RETURN Number ';' {
+Stmt: RETURN Exp ';' {
     struct Stmt *stmt = Stmt_alloc($2);
     if(stmt == NULL)
         yyerror(NULL, "[Stmt]: memory not enough");
     $$ = (struct BaseAST *)stmt;
 };
 
-Number: INT_CONST {
+Exp: '(' Exp ')' { $$ = $2; }; // 括号优先级最大
+    | UnaryExp   { $$ = $1; }; // 第二是单目运算符
+    | MulExp     { $$ = $1; }; // 第三是乘除法运算符
+    | AddExp     { $$ = $1; }; // 第四是加减法运算符
+    | RelExp     { $$ = $1; }; // 第五是大小比较运算符
+    | EqExp      { $$ = $1; }; // 第六是等于比较运算符
+    | LogicExp   { $$ = $1; }; // 第六是逻辑运算符
+    | PrimaryExp { $$ = $1; }; // 第七是整数
+
+PrimaryExp: Number{
     $$ = $1;
+}
+    | '(' Exp ')'{
+    $$ = $2;
+};
+
+UnaryExp: '+' PrimaryExp {
+    $$ = $2;
+}
+    | '+' UnaryExp {
+    $$ = $2;
+}
+    | '-' PrimaryExp {
+    struct Value_Integer *lvalue = Value_Integer_alloc(0, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, $2, Value_op_sub, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | '-' UnaryExp {
+    struct Value_Integer *lvalue = Value_Integer_alloc(0, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, $2, Value_op_sub, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | '~' PrimaryExp {
+    struct Value_Integer *lvalue = Value_Integer_alloc(-1, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, $2, Value_op_xor, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | '~' UnaryExp {
+    struct Value_Integer *lvalue = Value_Integer_alloc(-1, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, $2, Value_op_xor, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | '!' PrimaryExp {
+    struct Value_Integer *lvalue = Value_Integer_alloc(0, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, $2, Value_op_eq, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | '!' UnaryExp {
+    struct Value_Integer *lvalue = Value_Integer_alloc(0, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, $2, Value_op_eq, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+};
+
+MulExp: Exp '*' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_mul, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[MulExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp '/' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_div, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[MulExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp '%' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_mod, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[MulExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+};
+
+AddExp: Exp '+' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_add, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[AddExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp '-' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_sub, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[AddExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+};
+
+RelExp: Exp '>' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_gt, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[RelExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp GE Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_ge, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[RelExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp '<' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_lt, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[RelExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp LE Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_le, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[RelExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+};
+
+EqExp: Exp EQ Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_eq, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[EqExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp NE Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_ne, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[EqExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+};
+
+LogicExp: Exp '&' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_and, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp '|' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_or, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp '^' Exp {
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_xor, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp AND Exp {
+    struct Value_Integer *t1value = Value_Integer_alloc(0, NULL);
+    if(t1value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_operation *lvalue = Value_operation_alloc($1, (struct BaseAST *)t1value, Value_op_ne, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_Integer *t2value = Value_Integer_alloc(0, NULL);
+    if(t2value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_operation *rvalue = Value_operation_alloc($3, (struct BaseAST *)t2value, Value_op_ne, NULL);
+    if(rvalue == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, (struct BaseAST *)rvalue, Value_op_and, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | Exp OR Exp {
+    struct Value_Integer *t1value = Value_Integer_alloc(0, NULL);
+    if(t1value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_operation *lvalue = Value_operation_alloc($1, (struct BaseAST *)t1value, Value_op_ne, NULL);
+    if(lvalue == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_Integer *t2value = Value_Integer_alloc(0, NULL);
+    if(t2value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_operation *rvalue = Value_operation_alloc($3, (struct BaseAST *)t2value, Value_op_ne, NULL);
+    if(rvalue == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, (struct BaseAST *)rvalue, Value_op_or, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[LogicExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+};
+
+Number: INT_CONST {
+    struct Value_Integer *value = Value_Integer_alloc($1, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[Number]: memory not enough");
+    $$ = (struct BaseAST *)value;
 };
 
 %%

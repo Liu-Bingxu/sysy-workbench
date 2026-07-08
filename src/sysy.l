@@ -55,6 +55,14 @@ Hexadecimal   0[xX][0-9a-fA-F]+
 
 .               { return yytext[0]; }
 
+"<="            { return LE; }
+">="            { return GE; }
+"=="            { return EQ; }
+"!="            { return NE; }
+
+"&&"            { return AND; }
+"||"            { return OR; }
+
 %%
 
 /* 这里写一些用户自定义的代码 */
