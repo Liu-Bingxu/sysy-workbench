@@ -5,6 +5,7 @@
 #include "util.h"
 #include "ast_type.h"
 #include "koopa_self.h"
+#include "koopa_raw.h"
 #include "riscv_asm.h"
 
 // 声明 lexer 的输入, 以及 parser 函数
@@ -21,10 +22,92 @@ enum compile_mode{
     perf   // 性能测试, 此时你的编译器必须向输出文件中输出输入的 SysY 程序编译后的 RISC-V 汇编.
 };
 
+enum output_mode{
+    out_ast = 0,        // ast直接输出
+    out_koopa_self = 1, // koopa_self库输出
+    out_koopa = 2,      // koopa库输出
+};
+
+void output_koopa(struct BaseAST *ast, FILE *fp, enum output_mode mode){
+    switch (mode) {
+        case out_ast:
+            ast->dump_koopa_text(ast, 0, fp);
+            return;
+        case out_koopa_self:;
+            struct Koopa_Program *Program = NULL;
+            int ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
+            if(ret != 0){
+                printf("error in Koopa_self_Program_parser %d\n", ret);
+                assert(0);
+            }
+            Koopa_self_Program_dump(Program, fp);
+            Koopa_self_Program_destory(Program);
+            return;
+        case out_koopa:;
+            koopa_raw_program_t raw_program = koopa_generate_ast_to_raw(ast);
+            koopa_error_code_t code = koopa_raw_dump(&raw_program, fp);
+            assert(code == KOOPA_EC_SUCCESS);
+            koopa_raw_destory(&raw_program);
+            return;
+        default:
+            printf("Unsupport output mode\n");
+            abort();
+    }
+}
+
+void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
+    FILE *tempfile = tmpfile();
+    koopa_raw_program_t raw_program;
+    struct Koopa_Program *Program = NULL;
+    switch (mode) {
+        case out_ast:
+            ast->dump_koopa_text(ast, 0, tempfile);
+            goto ast_koopa_self_common;
+        case out_koopa_self:
+            int ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
+            if(ret != 0){
+                printf("error in Koopa_self_Program_parser %d\n", ret);
+                assert(0);
+            }
+            Koopa_self_Program_dump(Program, tempfile);
+            Koopa_self_Program_destory(Program);
+        ast_koopa_self_common:
+            const char *str = koopa_read_from_file(tempfile);
+            fclose(tempfile);
+            koopa_program_t Koopa_Program;
+            koopa_error_code_t code = koopa_parse_from_string(str, &Koopa_Program);
+            assert(code == KOOPA_EC_SUCCESS);  // 确保解析时没有出错
+            free((void *)str);
+            // 创建一个 raw program builder, 用来构建 raw program
+            koopa_raw_program_builder_t builder = koopa_new_raw_program_builder();
+            raw_program = koopa_build_raw_program(builder, Koopa_Program);
+            koopa_delete_program(Koopa_Program);
+            ret = riscv_asm_dump_file(&raw_program, fp);
+            if(ret != 0){
+                printf("riscv_asm_dump_file error\n");
+                abort();
+            }
+            koopa_delete_raw_program_builder(builder);
+            return;
+        case out_koopa:
+            raw_program = koopa_generate_ast_to_raw(ast);
+            ret = riscv_asm_dump_file(&raw_program, fp);
+            if(ret != 0){
+                printf("riscv_asm_dump_file error\n");
+                abort();
+            }
+            koopa_raw_destory(&raw_program);
+            return;
+        default:
+            printf("Unsupport output mode\n");
+            abort();
+    }
+}
+
 int main(int argc, const char *argv[]) {
     // 解析命令行参数. 测试脚本/评测平台要求你的编译器能接收如下参数:
-    // compiler 模式 输入文件 -o 输出文件
-    assert(argc == 5);
+    // compiler 模式 输入文件 -o 输出文件 输出模式（0：ast直接输出 | 1：koopa_self库输出 | 2：koopa库输出）
+    assert(argc >= 5);
     const char *mode   = argv[1];
     const char *input  = argv[2];
     const char *output = argv[4];
@@ -39,6 +122,11 @@ int main(int argc, const char *argv[]) {
     else{
         printf("compile_mode error: Unkown mode %s\n", mode);
         return -1;
+    }
+
+    enum output_mode output_mode = out_koopa;
+    if(argc > 5){
+        output_mode = (argv[5][0] - '0');
     }
 
     if(strcmp(argv[3], "-o") != 0){
@@ -59,46 +147,12 @@ int main(int argc, const char *argv[]) {
     int ret = yyparse(&ast);
     assert(!ret);
 
-    struct Koopa_Program *Program = NULL;
-
     switch (compile_mode) {
         case koopa:
-            // ast->dump_koopa_text(ast, 0, outfile);
-            ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
-            if(ret != 0){
-                printf("error in Koopa_self_Program_parser %d\n", ret);
-                assert(0);
-            }
-            Koopa_self_Program_dump(Program, outfile);
-            Koopa_self_Program_destory(Program);
+            output_koopa(ast, outfile, output_mode);
             break;
         case riscv:
-            ;
-            FILE *tempfile = tmpfile();
-            ast->dump_koopa_text(ast, 0, tempfile);
-            // ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
-            // if(ret != 0){
-            //     printf("error in Koopa_self_Program_parser %d\n", ret);
-            //     assert(0);
-            // }
-            // Koopa_self_Program_dump(Program, tempfile);
-            // Koopa_self_Program_destory(Program);
-            const char *str = koopa_read_from_file(tempfile);
-            fclose(tempfile);
-            koopa_program_t Koopa_Program;
-            koopa_error_code_t code = koopa_parse_from_string(str, &Koopa_Program);
-            assert(code == KOOPA_EC_SUCCESS);  // 确保解析时没有出错
-            free((void *)str);
-            // 创建一个 raw program builder, 用来构建 raw program
-            koopa_raw_program_builder_t builder = koopa_new_raw_program_builder();
-            koopa_raw_program_t raw_program = koopa_build_raw_program(builder, Koopa_Program);
-            koopa_delete_program(Koopa_Program);
-            ret = riscv_asm_dump_file(&raw_program, outfile);
-            if(ret != 0){
-                printf("riscv_asm_dump_file error\n");
-                abort();
-            }
-            koopa_delete_raw_program_builder(builder);
+            output_riscv(ast, outfile, output_mode);
             break;
         case perf:
         default:
