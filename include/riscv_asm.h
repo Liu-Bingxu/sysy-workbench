@@ -4,6 +4,6 @@
 #include <stdio.h>
 #include "koopa.h"
 
-int riscv_asm_dump_file(const koopa_raw_program_t *Program, FILE *out_file);
+void riscv_asm_dump_file(const koopa_raw_program_t *Program, FILE *out_file);
 
 #endif //RISCV_ASM

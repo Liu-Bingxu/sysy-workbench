@@ -62,17 +62,13 @@ void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
     switch (mode) {
         case out_koopa:
             raw_program = koopa_generate_ast_to_raw(ast);
-            int ret = riscv_asm_dump_file(&raw_program, fp);
-            if(ret != 0){
-                printf("riscv_asm_dump_file error\n");
-                abort();
-            }
+            riscv_asm_dump_file(&raw_program, fp);
             koopa_raw_destory(&raw_program);
             return;
         case out_ast:
             ast->dump_koopa_text(ast, 0, tempfile);
             break;
-        case out_koopa_self:
+        case out_koopa_self:;
             int ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
             if(ret != 0){
                 printf("error in Koopa_self_Program_parser %d\n", ret);
@@ -95,11 +91,7 @@ void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
     koopa_raw_program_builder_t builder = koopa_new_raw_program_builder();
     raw_program = koopa_build_raw_program(builder, Koopa_Program);
     koopa_delete_program(Koopa_Program);
-    int ret = riscv_asm_dump_file(&raw_program, fp);
-    if(ret != 0){
-        printf("riscv_asm_dump_file error\n");
-        abort();
-    }
+    riscv_asm_dump_file(&raw_program, fp);
     koopa_delete_raw_program_builder(builder);
     return;
 }
