@@ -422,22 +422,13 @@ static void koopa_raw_destory_value(koopa_raw_value_t value){
                 koopa_raw_destory_value(value->kind.data.binary.lhs);
             if((value->kind.data.binary.rhs != NULL) && (value->kind.data.binary.rhs->kind.tag == KOOPA_RVT_INTEGER))
                 koopa_raw_destory_value(value->kind.data.binary.rhs);
-            koopa_raw_destory_value_used_by(value, &value->used_by);
-            free(value->used_by.buffer);
-            free((void *)value);
-            return;
+            break;
         case KOOPA_RVT_RETURN:
             if((value->kind.data.ret.value != NULL) && (value->kind.data.ret.value->kind.tag == KOOPA_RVT_INTEGER))
                 koopa_raw_destory_value(value->kind.data.ret.value);
-            koopa_raw_destory_value_used_by(value, &value->used_by);
-            free(value->used_by.buffer);
-            free((void *)value);
-            return;
+            break;
         case KOOPA_RVT_INTEGER:
-            koopa_raw_destory_value_used_by(value, &value->used_by);
-            free(value->used_by.buffer);
-            free((void *)value);
-            return;
+            break;
         case KOOPA_RVT_ZERO_INIT:
         case KOOPA_RVT_UNDEF:
         case KOOPA_RVT_AGGREGATE:
@@ -456,6 +447,9 @@ static void koopa_raw_destory_value(koopa_raw_value_t value){
             printf("[koopa_raw_destory_value] Unsupport type error\n");
             abort();
     }
+    koopa_raw_destory_value_used_by(value, &value->used_by);
+    free(value->used_by.buffer);
+    free((void *)value);
 }
 
 static void koopa_raw_destory_global_value(const koopa_raw_slice_t *values){

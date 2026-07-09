@@ -60,9 +60,18 @@ void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
     koopa_raw_program_t raw_program;
     struct Koopa_Program *Program = NULL;
     switch (mode) {
+        case out_koopa:
+            raw_program = koopa_generate_ast_to_raw(ast);
+            int ret = riscv_asm_dump_file(&raw_program, fp);
+            if(ret != 0){
+                printf("riscv_asm_dump_file error\n");
+                abort();
+            }
+            koopa_raw_destory(&raw_program);
+            return;
         case out_ast:
             ast->dump_koopa_text(ast, 0, tempfile);
-            goto ast_koopa_self_common;
+            break;
         case out_koopa_self:
             int ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);
             if(ret != 0){
@@ -71,37 +80,28 @@ void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
             }
             Koopa_self_Program_dump(Program, tempfile);
             Koopa_self_Program_destory(Program);
-        ast_koopa_self_common:
-            const char *str = koopa_read_from_file(tempfile);
-            fclose(tempfile);
-            koopa_program_t Koopa_Program;
-            koopa_error_code_t code = koopa_parse_from_string(str, &Koopa_Program);
-            assert(code == KOOPA_EC_SUCCESS);  // 确保解析时没有出错
-            free((void *)str);
-            // 创建一个 raw program builder, 用来构建 raw program
-            koopa_raw_program_builder_t builder = koopa_new_raw_program_builder();
-            raw_program = koopa_build_raw_program(builder, Koopa_Program);
-            koopa_delete_program(Koopa_Program);
-            ret = riscv_asm_dump_file(&raw_program, fp);
-            if(ret != 0){
-                printf("riscv_asm_dump_file error\n");
-                abort();
-            }
-            koopa_delete_raw_program_builder(builder);
-            return;
-        case out_koopa:
-            raw_program = koopa_generate_ast_to_raw(ast);
-            ret = riscv_asm_dump_file(&raw_program, fp);
-            if(ret != 0){
-                printf("riscv_asm_dump_file error\n");
-                abort();
-            }
-            koopa_raw_destory(&raw_program);
-            return;
+            break;
         default:
             printf("Unsupport output mode\n");
             abort();
     }
+    const char *str = koopa_read_from_file(tempfile);
+    fclose(tempfile);
+    koopa_program_t Koopa_Program;
+    koopa_error_code_t code = koopa_parse_from_string(str, &Koopa_Program);
+    assert(code == KOOPA_EC_SUCCESS);  // 确保解析时没有出错
+    free((void *)str);
+    // 创建一个 raw program builder, 用来构建 raw program
+    koopa_raw_program_builder_t builder = koopa_new_raw_program_builder();
+    raw_program = koopa_build_raw_program(builder, Koopa_Program);
+    koopa_delete_program(Koopa_Program);
+    int ret = riscv_asm_dump_file(&raw_program, fp);
+    if(ret != 0){
+        printf("riscv_asm_dump_file error\n");
+        abort();
+    }
+    koopa_delete_raw_program_builder(builder);
+    return;
 }
 
 int main(int argc, const char *argv[]) {
