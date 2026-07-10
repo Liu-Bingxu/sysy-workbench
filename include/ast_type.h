@@ -6,12 +6,41 @@
 
 struct BaseAST{
     void (*dump_koopa_text)(struct BaseAST *self, int indent, FILE *outfile);
-    void (*dump)(struct BaseAST *self, int indent, FILE *outfile);
     void (*free)(struct BaseAST *self);
+};
+
+struct symbol_list{
+    dynamic_list_t global_value;
+    dynamic_list_t func_list;
+    dynamic_list_t func_value;
+};
+
+typedef enum Statement_type_enum{
+    Statement_return,
+    Statement_Variable,
+}Statement_type_enum_t;
+
+typedef enum Variable_type_enum{
+    Variable_normal,           // 不带初始化的变量
+    Variable_normal_with_init, // 带初始化的变量
+    Variable_constant,         // 带初始化的常量（常量必须初始化，并且常量必须能在编译时被计算出来）
+}Variable_type_enum_t;
+
+struct Variable{
+    struct BaseAST          base;
+    Statement_type_enum_t   Statement_type;
+    Variable_type_enum_t    type;
+    const char              *name;
+};
+
+struct Variable_with_init{
+    struct Variable         base;
+    struct Value           *init_value;
 };
 
 typedef enum Value_type_enum{
     Value_Integer,
+    Value_Leftvalue,
     Value_operation,
 }Value_type_enum_t;
 
@@ -47,6 +76,11 @@ struct Value_Integer{
     int32_t             integer;
 };
 
+struct Value_Leftvalue{
+    struct Value     base;
+    const char      *name;
+};
+
 struct Value_operation{
     struct Value            base;
     Value_op_type_enum_t    op_type;
@@ -55,8 +89,9 @@ struct Value_operation{
 };
 
 struct Stmt{
-    struct BaseAST base;
-    struct Value   *ret_value;
+    struct BaseAST          base;
+    Statement_type_enum_t   Statement_type;
+    struct Value           *ret_value;
 };
 
 struct Block{
@@ -84,10 +119,20 @@ struct CompUnitAST{
 const char *op2str(Value_op_type_enum_t op);
 const char *op2printop(Value_op_type_enum_t op);
 
-struct Value_Integer *Value_Integer_alloc(int int_const, const char *name);
-struct Value_operation *Value_operation_alloc(struct BaseAST *left, struct BaseAST *right, Value_op_type_enum_t op, const char *name);
+int reduce_ast(struct BaseAST *ast);
+
+struct Value_Integer *Value_Integer_alloc(int int_const);
+struct Value_Leftvalue *Value_Leftvalue_alloc(const char *name);
+struct Value_operation *Value_operation_alloc(struct BaseAST *left, struct BaseAST *right, Value_op_type_enum_t op);
+
+struct Variable_with_init *Variable_constant_alloc(const char *name, struct BaseAST *exp);
+
 struct Stmt *Stmt_alloc(struct BaseAST *value);
-struct Block *Block_alloc(struct BaseAST *stmt);
+
+struct Block *Block_alloc(void);
+int           Block_append_Decl(struct BaseAST *self, dynamic_list_t *decl_list);
+int           Block_append_Stmt(struct BaseAST *self, struct BaseAST *stmt);
+
 struct FuncType *FuncType_alloc(char *type);
 struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *ident, struct BaseAST *block);
 struct CompUnitAST *CompUnit_alloc(struct BaseAST *funcdef);

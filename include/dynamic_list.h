@@ -92,4 +92,6 @@ typedef struct{
 
 #define dyn_list_del(dyn_list)  free((dyn_list)->list)
 
+#define dyn_list_has_value(dyn_list)  ((dyn_list)->len != 0)
+
 #endif //DYNAMIC_LIST

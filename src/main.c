@@ -116,7 +116,7 @@ int main(int argc, const char *argv[]) {
         return -1;
     }
 
-    enum output_mode output_mode = out_koopa;
+    enum output_mode output_mode = out_ast;
     if(argc > 5){
         output_mode = (argv[5][0] - '0');
     }
@@ -137,6 +137,9 @@ int main(int argc, const char *argv[]) {
     // 调用 parser 函数, parser 函数会进一步调用 lexer 解析输入文件的
     struct BaseAST *ast;
     int ret = yyparse(&ast);
+    assert(!ret);
+
+    ret = reduce_ast(ast);
     assert(!ret);
 
     switch (compile_mode) {

@@ -199,6 +199,8 @@ static koopa_raw_value_data_t *koopa_generate_value_for_inst(struct Value *value
                 abort();
             }
             return op_value;
+        case Value_Leftvalue:
+            // 现在没有这种情况
         default:
             printf("Unkown type error\n");
             abort();
@@ -206,7 +208,14 @@ static koopa_raw_value_data_t *koopa_generate_value_for_inst(struct Value *value
     }
 }
 
-static koopa_error_code_t koopa_generate_inst(struct Stmt *stmt, koopa_raw_slice_t *insts){
+static koopa_error_code_t koopa_generate_inst_from_Variable(struct Variable *Variable, koopa_raw_slice_t *insts){
+    // TODO 现在只有常量
+    assert(Variable->type == Variable_constant);
+    (void)insts;
+    return KOOPA_EC_SUCCESS;
+}
+
+static koopa_error_code_t koopa_generate_inst_from_Stmt(struct Stmt *stmt, koopa_raw_slice_t *insts){
     koopa_raw_value_data_t *ret_value = NULL;
     switch (stmt->ret_value->type) {
         case Value_Integer:
@@ -226,6 +235,8 @@ static koopa_error_code_t koopa_generate_inst(struct Stmt *stmt, koopa_raw_slice
                 abort();
             }
             break;
+        case Value_Leftvalue:
+            // 现在没有这种情况
         default:
             printf("Unkown type error\n");
             abort();
@@ -288,7 +299,26 @@ static koopa_error_code_t koopa_generate_basic_block(struct Block *block, koopa_
     void **objp = NULL;
     dyn_list_for_each(&block->stmt, objp){
         struct Stmt *stmt = (struct Stmt *)(*objp);
-        code = koopa_generate_inst(stmt, &basic_block->insts);
+        struct Variable *Variable = (struct Variable *)(*objp);
+        switch (stmt->Statement_type) {
+            case Statement_Variable:
+                code = koopa_generate_inst_from_Variable(Variable, &basic_block->insts);
+                if(code != KOOPA_EC_SUCCESS){
+                    printf("[koopa_generate_basic_block] koopa_generate_inst_from_Variable error: %s\n", koopa_error_code_str(code));
+                    abort();
+                }
+                break;
+            case Statement_return:
+                code = koopa_generate_inst_from_Stmt(stmt, &basic_block->insts);
+                if(code != KOOPA_EC_SUCCESS){
+                    printf("[koopa_generate_basic_block] koopa_generate_inst_from_Stmt error: %s\n", koopa_error_code_str(code));
+                    abort();
+                }
+                break;
+            default:
+                printf("Unkown type error\n");
+                abort();
+            }
     }
     bbs->buffer[0] = basic_block;
     return KOOPA_EC_SUCCESS;
