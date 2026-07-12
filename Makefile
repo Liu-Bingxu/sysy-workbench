@@ -74,7 +74,7 @@ CPPFLAGS = $(INC_FLAGS) -MMD -MP
 all:$(BUILD_DIR)/$(TARGET_EXEC)
 
 docker:
-	@docker run -it --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
+	@docker run -it --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
 
 level ?= 1
 test:
