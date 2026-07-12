@@ -1,40 +1,40 @@
 #include <stdlib.h>
 #include <assert.h>
 #include "riscv_asm.h"
+#include "dynamic_list.h"
 
-static int name_table[15] = {0};
-static const char *zero = "x0";
+// static int name_table[13] = {0};
+// static const char *zero = "x0";
 
-static void riscv_asm_free_temp_reg_name(const char *temp_name){
-    if(temp_name == zero)
-        return;
-    assert(temp_name);
-    int i = (temp_name[1] - '0');
-    if(temp_name[0] == 't'){
-        assert(i >= 0);
-        assert(i <= 6);
-        name_table[i] = 0;
-    }else if(temp_name[0] == 'a'){
-        assert(i >= 0);
-        assert(i <= 7);
-        name_table[i + 7] = 0;
-    }else{
-        assert(0);
-    }
-}
+// static void riscv_asm_free_temp_reg_name(const char *temp_name){
+//     if(temp_name == zero)
+//         return;
+//     assert(temp_name);
+//     int i = (temp_name[1] - '0');
+//     if(temp_name[0] == 't'){
+//         assert(i >= 0);
+//         assert(i <= 4);
+//         name_table[i] = 0;
+//     }else if(temp_name[0] == 'a'){
+//         assert(i >= 0);
+//         assert(i <= 7);
+//         name_table[i + 5] = 0;
+//     }else{
+//         assert(0);
+//     }
+// }
 
-static const char *riscv_asm_get_temp_reg_name(void){
-    const char *temp_name[] = {"t0", "t1", "t2", "t3", "t4", "t5", "t6",
-                                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7"};
-    for(uint16_t i = 0; i < 15; i++){
-        if(name_table[i] == 0){
-            name_table[i] = 1;
-            return temp_name[i];
-        }
-    }
-    assert(0);
-    return NULL;
-}
+// static const char *riscv_asm_get_temp_reg_name(void){
+//     const char *temp_name[] = {"t0", "t1", "t2", "t3", "t4",
+//                                 "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7"};
+//     for(uint16_t i = 0; i < 13; i++){
+//         if(name_table[i] == 0){
+//             name_table[i] = 1;
+//             return temp_name[i];
+//         }
+//     }
+//     return NULL;
+// }
 
 static void riscv_asm_dump_global_value(const koopa_raw_slice_t *values, FILE *out_file){
     // TODO 现在没有全局变量
@@ -111,53 +111,77 @@ static void riscv_asm_dump_binary_value(koopa_raw_value_t value, FILE *out_file)
     }
 }
 
-static void riscv_asm_dump_value(koopa_raw_value_t value, FILE *out_file){
+static uint32_t get_stack_map(koopa_raw_value_t value, dynamic_list_t *list){
+    void **objp = NULL;
+    dyn_list_for_each(list, objp){
+        struct riscv_asm_stack_map *map = (struct riscv_asm_stack_map *)(*objp);
+        if(map->value == value){
+            return map->neg_offset;
+        }
+    }
+    printf("[get_stack_map]: couldn't find stack map\n");
+    abort();
+}
+
+static void riscv_asm_dump_value(koopa_raw_value_t value, FILE *out_file, uint32_t size, dynamic_list_t *list){
     switch (value->kind.tag) {
         case KOOPA_RVT_RETURN:;
             koopa_raw_value_t ret_value = value->kind.data.ret.value;
             assert(ret_value->ty->tag == KOOPA_RTT_INT32);
             if(ret_value->kind.tag == KOOPA_RVT_INTEGER)
                 fprintf(out_file,"    li a0, %d\n",ret_value->kind.data.integer.value);
-            else if(ret_value->kind.tag == KOOPA_RVT_BINARY){
-                fprintf(out_file,"    mv a0, %s\n",ret_value->name);
-                riscv_asm_free_temp_reg_name(ret_value->name);
-                ((koopa_raw_value_data_t *)ret_value)->name = NULL;
+            else if((ret_value->kind.tag == KOOPA_RVT_BINARY) || (ret_value->kind.tag == KOOPA_RVT_LOAD)){
+                fprintf(out_file,"    lw a0, %d(sp)\n", get_stack_map(ret_value, list));
+            }else{
+                printf("[riscv_asm_dump_value]: ret value unkown type error\n");
+                abort();
             }
+            fprintf(out_file,"    addi sp, sp, %d\n", size);
             fprintf(out_file,"    ret\n");
             return;
-        case KOOPA_RVT_INTEGER:
-            ((koopa_raw_value_data_t *)value)->name = riscv_asm_get_temp_reg_name();
-            fprintf(out_file,"    li %s, %d\n", value->name, value->kind.data.integer.value);
+        case KOOPA_RVT_INTEGER:;
+            fprintf(out_file,"    li t0, %d\n", value->kind.data.integer.value);
+            fprintf(out_file,"    sw t0, %d(sp)\n", get_stack_map(value, list));
             return;
         case KOOPA_RVT_BINARY:;
             koopa_raw_value_t lvalue = value->kind.data.binary.lhs;
-            if((lvalue->kind.tag == KOOPA_RVT_INTEGER) && (lvalue->kind.data.integer.value == 0))
-                ((koopa_raw_value_data_t *)lvalue)->name = zero;
-            else if(lvalue->kind.tag == KOOPA_RVT_INTEGER)
-                riscv_asm_dump_value(lvalue, out_file);
-            koopa_raw_value_t rvalue = value->kind.data.binary.rhs;
-            if((rvalue->kind.tag == KOOPA_RVT_INTEGER) && (rvalue->kind.data.integer.value == 0))
-                ((koopa_raw_value_data_t *)rvalue)->name = zero;
-            else if(rvalue->kind.tag == KOOPA_RVT_INTEGER)
-                riscv_asm_dump_value(rvalue, out_file);
-            if(lvalue->name != zero)
-                ((koopa_raw_value_data_t *)value)->name = lvalue->name;
+            if(lvalue->kind.tag == KOOPA_RVT_INTEGER)
+                fprintf(out_file,"    li t0, %d\n", lvalue->kind.data.integer.value);
             else
-                ((koopa_raw_value_data_t *)value)->name = riscv_asm_get_temp_reg_name();
+                fprintf(out_file,"    lw t0, %d(sp)\n", get_stack_map(lvalue, list));
+            ((koopa_raw_value_data_t *)lvalue)->name = "t0";
+            koopa_raw_value_t rvalue = value->kind.data.binary.rhs;
+            if(rvalue->kind.tag == KOOPA_RVT_INTEGER)
+                fprintf(out_file,"    li t1, %d\n", rvalue->kind.data.integer.value);
+            else
+                fprintf(out_file,"    lw t1, %d(sp)\n", get_stack_map(rvalue, list));
+            ((koopa_raw_value_data_t *)rvalue)->name = "t1";
+            ((koopa_raw_value_data_t *) value)->name = "t0";
             riscv_asm_dump_binary_value(value, out_file);
+            fprintf(out_file,"    sw t0, %d(sp)\n", get_stack_map(value, list));
+            ((koopa_raw_value_data_t *)value)->name = NULL;
             ((koopa_raw_value_data_t *)lvalue)->name = NULL;
-            riscv_asm_free_temp_reg_name(rvalue->name);
             ((koopa_raw_value_data_t *)rvalue)->name = NULL;
+            return;
+        case KOOPA_RVT_LOAD:
+            fprintf(out_file,"    lw t0, %d(sp)\n", get_stack_map(value->kind.data.load.src, list));
+            fprintf(out_file,"    sw t0, %d(sp)\n", get_stack_map(value, list));
+            return;
+        case KOOPA_RVT_STORE:
+            if(value->kind.data.store.value->kind.tag == KOOPA_RVT_INTEGER)
+                fprintf(out_file,"    li t0, %d\n", value->kind.data.store.value->kind.data.integer.value);
+            else
+                fprintf(out_file,"    lw t0, %d(sp)\n", get_stack_map(value->kind.data.store.value, list));
+            fprintf(out_file,"    sw t0, %d(sp)\n", get_stack_map(value->kind.data.store.dest, list));
+            return;
+        case KOOPA_RVT_ALLOC:
             return;
         case KOOPA_RVT_ZERO_INIT:
         case KOOPA_RVT_UNDEF:
         case KOOPA_RVT_AGGREGATE:
         case KOOPA_RVT_FUNC_ARG_REF:
         case KOOPA_RVT_BLOCK_ARG_REF:
-        case KOOPA_RVT_ALLOC:
         case KOOPA_RVT_GLOBAL_ALLOC:
-        case KOOPA_RVT_LOAD:
-        case KOOPA_RVT_STORE:
         case KOOPA_RVT_GET_PTR:
         case KOOPA_RVT_GET_ELEM_PTR:
         case KOOPA_RVT_BRANCH:
@@ -168,31 +192,92 @@ static void riscv_asm_dump_value(koopa_raw_value_t value, FILE *out_file){
     }
 }
 
-static void riscv_asm_dump_insts(const koopa_raw_slice_t *insts, FILE *out_file){
+static void riscv_asm_dump_insts(const koopa_raw_slice_t *insts, FILE *out_file, uint32_t size, dynamic_list_t *list){
     assert(insts->kind == KOOPA_RSIK_VALUE);
     for (uint32_t i = 0; i < insts->len; i++) {
         koopa_raw_value_t inst = insts->buffer[i];
-        riscv_asm_dump_value(inst, out_file);
+        riscv_asm_dump_value(inst, out_file, size, list);
     }
 }
 
-static void riscv_asm_dump_bbs(const koopa_raw_slice_t *bbs, FILE *out_file){
+static void riscv_asm_dump_bbs(const koopa_raw_slice_t *bbs, FILE *out_file, uint32_t size, dynamic_list_t *list){
     assert(bbs->kind == KOOPA_RSIK_BASIC_BLOCK);
     for (uint32_t i = 0; i < bbs->len; i++) {
         koopa_raw_basic_block_t bb = bbs->buffer[i];
-        riscv_asm_dump_insts(&bb->insts, out_file);
+        riscv_asm_dump_insts(&bb->insts, out_file, size, list);
     }
+}
+
+static uint32_t riscv_asm_stack_size(koopa_raw_function_t func, dynamic_list_t *list){
+    uint32_t size = 0;
+    for (uint32_t i = 0; i < func->bbs.len; i++) {
+        assert( func->bbs.len == 1);
+        koopa_raw_basic_block_t bb = func->bbs.buffer[i];
+        for (uint32_t y = 0; y < bb->insts.len; y++) {
+            koopa_raw_value_t inst = bb->insts.buffer[y];
+            struct riscv_asm_stack_map *map = NULL;
+            switch(inst->kind.tag){
+                case KOOPA_RVT_RETURN:
+                case KOOPA_RVT_INTEGER:
+                case KOOPA_RVT_STORE:
+                    continue;
+                case KOOPA_RVT_LOAD:
+                case KOOPA_RVT_ALLOC:
+                case KOOPA_RVT_BINARY:
+                    map = malloc(sizeof(struct riscv_asm_stack_map));
+                    if(map == NULL){
+                        printf("[riscv_asm_stack_size]: malloc error\n");
+                        abort();
+                    }
+                    map->value = inst;
+                    map->neg_offset = size;
+                    map->name = inst->name;
+                    ((koopa_raw_value_data_t *)inst)->name = NULL;
+                    dyn_list_push_linear(list, map, 1);
+                    size += 4;
+                    continue;
+                case KOOPA_RVT_ZERO_INIT:
+                case KOOPA_RVT_UNDEF:
+                case KOOPA_RVT_AGGREGATE:
+                case KOOPA_RVT_FUNC_ARG_REF:
+                case KOOPA_RVT_BLOCK_ARG_REF:
+                case KOOPA_RVT_GLOBAL_ALLOC:
+                case KOOPA_RVT_GET_PTR:
+                case KOOPA_RVT_GET_ELEM_PTR:
+                case KOOPA_RVT_BRANCH:
+                case KOOPA_RVT_JUMP:
+                case KOOPA_RVT_CALL:
+                default:
+                    assert(0);
+            }
+        }
+    }
+    size = (size + 15) & (~((uint32_t)15));
+    return size;
 }
 
 static void riscv_asm_dump_funcs(const koopa_raw_slice_t *funcs, FILE *out_file){
     assert(funcs->kind == KOOPA_RSIK_FUNCTION);
     for (uint32_t i = 0; i < funcs->len; i++) {
         koopa_raw_function_t func = funcs->buffer[i];
+        dynamic_list_t list;
+        dyn_list_init(&list);
+        uint32_t size = riscv_asm_stack_size(func, &list);
+        assert(size < 2048);
         assert(func->ty->tag == KOOPA_RTT_FUNCTION);
         fprintf(out_file,"    .text\n"
                                         "    .global %s\n"
-                                        "%s:\n", (func->name + 1), (func->name + 1));
-        riscv_asm_dump_bbs(&func->bbs, out_file);
+                                        "%s:\n"
+                                        "    addi sp, sp, -%d\n", 
+                                        (func->name + 1), (func->name + 1), size);
+        riscv_asm_dump_bbs(&func->bbs, out_file, size, &list);
+        void **objp = NULL;
+        dyn_list_for_each(&list, objp){
+            struct riscv_asm_stack_map *map = (struct riscv_asm_stack_map *)(*objp);
+            ((koopa_raw_value_data_t *)map->value)->name = map->name;
+            free(map);
+        }
+        dyn_list_del(&list);
     }
 }
 

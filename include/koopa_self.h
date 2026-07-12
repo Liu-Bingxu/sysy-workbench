@@ -36,20 +36,6 @@ struct Koopa_Paramter{
     char                *name;
 };
 
-struct Koopa_Integer{
-    int32_t value;
-};
-
-struct Koopa_Operation{
-    Value_op_type_enum_t op_type;
-    struct Koopa_Value *left;
-    struct Koopa_Value *right;
-};
-
-struct Koopa_Return{
-    struct Koopa_Value *value;
-};
-
 enum Koopa_Value_kind{
     /// Integer constant.
     KOOPA_SELF_RVT_INTEGER,
@@ -87,12 +73,41 @@ enum Koopa_Value_kind{
     KOOPA_SELF_RVT_RETURN,
 };
 
+struct Koopa_Integer{
+    int32_t value;
+};
+
+struct Koopa_load{
+    struct Koopa_Value *src;
+};
+
+struct Koopa_store{
+    struct Koopa_Value *dest;
+    struct Koopa_Value *value;
+    enum Koopa_Value_kind store_kind;
+};
+
+struct Koopa_Operation{
+    Value_op_type_enum_t op_type;
+    struct Koopa_Value *left;
+    enum Koopa_Value_kind left_kind;
+    struct Koopa_Value *right;
+    enum Koopa_Value_kind right_kind;
+};
+
+struct Koopa_Return{
+    struct Koopa_Value *value;
+    enum Koopa_Value_kind ret_kind;
+};
+
 struct Koopa_Value{
     enum Koopa_Value_kind kind;
     const char            *name;
     union{
         struct Koopa_Integer Integer;
         struct Koopa_Operation Operation;
+        struct Koopa_load load;
+        struct Koopa_store store;
         struct Koopa_Return  Return;
     }data;
 };

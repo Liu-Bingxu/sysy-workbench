@@ -9,14 +9,9 @@ struct BaseAST{
     void (*free)(struct BaseAST *self);
 };
 
-struct symbol_list{
-    dynamic_list_t global_value;
-    dynamic_list_t func_list;
-    dynamic_list_t func_value;
-};
-
 typedef enum Statement_type_enum{
     Statement_return,
+    Statement_assign,
     Statement_Variable,
 }Statement_type_enum_t;
 
@@ -91,7 +86,12 @@ struct Value_operation{
 struct Stmt{
     struct BaseAST          base;
     Statement_type_enum_t   Statement_type;
-    struct Value           *ret_value;
+    struct Value           *use_value;
+};
+
+struct assign{
+    struct Stmt     base;
+    struct Value  *lvalue;
 };
 
 struct Block{
@@ -125,9 +125,12 @@ struct Value_Integer *Value_Integer_alloc(int int_const);
 struct Value_Leftvalue *Value_Leftvalue_alloc(const char *name);
 struct Value_operation *Value_operation_alloc(struct BaseAST *left, struct BaseAST *right, Value_op_type_enum_t op);
 
+struct Variable *Variable_alloc(const char *name);
+struct Variable_with_init *Variable_with_init_alloc(const char *name, struct BaseAST *exp);
 struct Variable_with_init *Variable_constant_alloc(const char *name, struct BaseAST *exp);
 
 struct Stmt *Stmt_alloc(struct BaseAST *value);
+struct assign *assign_alloc(struct BaseAST *lvalue, struct BaseAST *exp);
 
 struct Block *Block_alloc(void);
 int           Block_append_Decl(struct BaseAST *self, dynamic_list_t *decl_list);

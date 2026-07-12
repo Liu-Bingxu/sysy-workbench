@@ -116,9 +116,18 @@ int main(int argc, const char *argv[]) {
         return -1;
     }
 
-    enum output_mode output_mode = out_ast;
+    enum output_mode output_mode = out_koopa_self;
     if(argc > 5){
-        output_mode = (argv[5][0] - '0');
+        if(strcmp(argv[5], "-ast") == 0)
+            output_mode = out_ast;
+        else if(strcmp(argv[5], "-koopa") == 0)
+            output_mode = out_koopa;
+        else if(strcmp(argv[5], "-koopa_self") == 0)
+            output_mode = out_koopa_self;
+        else{
+            printf("output_mode error: Unkown mode %s\n", argv[5]);
+            return -1;
+        }
     }
 
     if(strcmp(argv[3], "-o") != 0){

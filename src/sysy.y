@@ -56,8 +56,8 @@ void yyerror(struct BaseAST **ast, const char *s);
 // 非终结符的类型定义
 %type <ast_val> FuncType FuncDef Block Stmt Number
 %type <ast_val> Exp PrimaryExp UnaryExp MulExp AddExp RelExp EqExp LogicExp // lv3：运算符
-%type <ast_val> ConstDecl_one BlockItem LVal
-%type <list_val> Decl ConstDecl
+%type <ast_val> ConstDecl_one VarDecl_one BlockItem LVal
+%type <list_val> Decl ConstDecl VarDecl
 
 %%
 
@@ -129,6 +129,7 @@ BlockItem: Decl {
 };
 
 Decl: ConstDecl ';'{ $$ = $1; };
+    |   VarDecl ';'{ $$ = $1; };
 
 ConstDecl: ConstDecl_one{
     dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
@@ -144,6 +145,29 @@ ConstDecl: ConstDecl_one{
         yyerror(NULL, "[ConstDecl]: memory not enough");
     dyn_list_push_double($1, constant);
     $$ = $1;
+};
+
+VarDecl: VarDecl_one{
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[VarDecl]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, $1);
+    $$ = list;
+}
+    | VarDecl ',' IDENT {
+    struct Variable *var = Variable_alloc($3);
+    if(var == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_alloc error");
+    dyn_list_push_double($1, var);
+    $$ = $1;
+}
+    | VarDecl ',' IDENT '=' Exp {
+    struct Variable_with_init *var_init = Variable_with_init_alloc($3, $5);
+    if(var_init == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_with_init_alloc error");
+    dyn_list_push_double($1, var_init);
+    $$ = $1;
 }
 
 ConstDecl_one: CONST INT IDENT '=' Exp {
@@ -153,7 +177,26 @@ ConstDecl_one: CONST INT IDENT '=' Exp {
     $$ = (struct BaseAST *)constant;
 }
 
-Stmt: RETURN Exp ';' {
+VarDecl_one: INT IDENT{
+    struct Variable *var = Variable_alloc($2);
+    if(var == NULL)
+        yyerror(NULL, "[VarDecl_one]: Variable_alloc error");
+    $$ = (struct BaseAST *)var;
+}
+    | INT IDENT '=' Exp {
+    struct Variable_with_init *var_init = Variable_with_init_alloc($2, $4);
+    if(var_init == NULL)
+        yyerror(NULL, "[VarDecl_one]: Variable_with_init_alloc error");
+    $$ = (struct BaseAST *)var_init;
+}
+
+Stmt: LVal '=' Exp ';' {
+    struct assign *assign = assign_alloc($1, $3);
+    if(assign == NULL)
+        yyerror(NULL, "[assign]: memory not enough");
+    $$ = (struct BaseAST *)assign;
+}
+    | RETURN Exp ';' {
     struct Stmt *stmt = Stmt_alloc($2);
     if(stmt == NULL)
         yyerror(NULL, "[Stmt]: memory not enough");

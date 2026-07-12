@@ -1,7 +1,120 @@
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 #include <assert.h>
 #include "util.h"
+
+static struct symbol_list symbol_list;
+
+int symbol_list_append_global_value(void *data, const char *name){
+    (void)data;
+    (void)name;
+    abort();
+}
+
+int symbol_list_append_func(void *data, const char *name){
+    void **objp = NULL;
+    dyn_list_for_each(&symbol_list.func_value, objp){
+        struct symbol_node *node = (struct symbol_node *)(*objp);
+        free(node);
+    }
+    dyn_list_del(&symbol_list.func_value);
+    dyn_list_init(&symbol_list.func_value);
+    struct symbol_node *symbol = malloc(sizeof(struct symbol_node));
+    if(symbol == NULL){
+        printf("[symbol_list_append_func]: malloc error\n");
+        abort();
+    }
+    symbol->data = data;
+    symbol->name = name;
+    dyn_list_for_each(&symbol_list.global_value, objp){
+        struct symbol_node *node = (struct symbol_node *)(*objp);
+        if(strcmp(node->name, symbol->name) == 0){
+            printf("Redefinition of '%s' as different kind of symbol clang(redefinition_different_kind)\n", symbol->name);
+            abort();
+        }
+    }
+    dyn_list_for_each(&symbol_list.func_list, objp){
+        struct symbol_node *node = (struct symbol_node *)(*objp);
+        if(strcmp(node->name, symbol->name) == 0){
+            printf("Redefinition of '%s' clang(redefinition)\n", symbol->name);
+            abort();
+        }
+    }
+    dyn_list_push_double(&symbol_list.func_list, symbol);
+    return 0;
+}
+
+int symbol_list_append_value(void *data, const char *name){
+    struct symbol_node *symbol = malloc(sizeof(struct symbol_node));
+    if(symbol == NULL){
+        printf("[symbol_list_append_value]: malloc error\n");
+        abort();
+    }
+    symbol->data = data;
+    symbol->name = name;
+    void **objp = NULL;
+    dyn_list_for_each(&symbol_list.global_value, objp){
+        struct symbol_node *node = (struct symbol_node *)(*objp);
+        if(strcmp(node->name, symbol->name) == 0){
+            printf("Declaration shadows a variable in the global scope;name:%s clang(-Wshadow)\n", symbol->name);
+        }
+    }
+    dyn_list_for_each(&symbol_list.func_value, objp){
+        struct symbol_node *node = (struct symbol_node *)(*objp);
+        if(strcmp(node->name, symbol->name) == 0){
+            printf("Redefinition of '%s' clang(redefinition)\n", symbol->name);
+            abort();
+        }
+    }
+    dyn_list_push_double(&symbol_list.func_value, symbol);
+    return 0;
+}
+
+void *symbol_list_find_Variable(const char *name){
+    void **objp = NULL;
+    dyn_list_for_each(&symbol_list.global_value, objp){
+        struct symbol_node *symbol = (struct symbol_node *)(*objp);
+        if(strcmp(symbol->name, name) == 0)
+            return symbol->data;
+    }
+    dyn_list_for_each(&symbol_list.func_value, objp){
+        struct symbol_node *symbol = (struct symbol_node *)(*objp);
+        if(strcmp(symbol->name, name) == 0)
+            return symbol->data;
+    }
+    return NULL;
+}
+
+void symbol_list_init(void){
+    dyn_list_init(&symbol_list.global_value);
+    dyn_list_init(&symbol_list.func_list);
+    dyn_list_init(&symbol_list.func_value);
+}
+
+void symbol_list_del(void){
+    void **objp = NULL;
+    dyn_list_for_each(&symbol_list.global_value, objp){
+        struct symbol_node *symbol = (struct symbol_node *)(*objp);
+        free(symbol);
+    }
+    dyn_list_del(&symbol_list.global_value);
+    dyn_list_for_each(&symbol_list.func_list, objp){
+        struct symbol_node *symbol = (struct symbol_node *)(*objp);
+        free(symbol);
+    }
+    dyn_list_del(&symbol_list.func_list);
+    dyn_list_for_each(&symbol_list.func_value, objp){
+        struct symbol_node *symbol = (struct symbol_node *)(*objp);
+        free(symbol);
+    }
+    dyn_list_del(&symbol_list.func_value);
+}
+
+void dump_indent(FILE *outfile, int indent){
+    for(; indent > 0; indent--)
+        fprintf(outfile, "    ");
+}
 
 const char *koopa_num2str(int num){
     int n = snprintf(NULL, 0, "%d", num);
