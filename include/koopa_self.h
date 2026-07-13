@@ -77,6 +77,10 @@ struct Koopa_Integer{
     int32_t value;
 };
 
+struct Koopa_alloc{
+    int repeat;
+};
+
 struct Koopa_load{
     struct Koopa_Value *src;
 };
@@ -105,6 +109,7 @@ struct Koopa_Value{
     const char            *name;
     union{
         struct Koopa_Integer Integer;
+        struct Koopa_alloc alloc;
         struct Koopa_Operation Operation;
         struct Koopa_load load;
         struct Koopa_store store;

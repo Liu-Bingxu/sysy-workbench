@@ -13,6 +13,8 @@ int symbol_list_append_global_value(void *data, const char *name){
 }
 
 int symbol_list_append_func(void *data, const char *name){
+    assert(symbol_list.sub_block_symbol == NULL);
+    assert(symbol_list.sub_block_symbol_final == NULL);
     void **objp = NULL;
     dyn_list_for_each(&symbol_list.func_value, objp){
         struct symbol_node *node = (struct symbol_node *)(*objp);
@@ -54,31 +56,103 @@ int symbol_list_append_value(void *data, const char *name){
     symbol->data = data;
     symbol->name = name;
     void **objp = NULL;
+    int repeat = 0;
     dyn_list_for_each(&symbol_list.global_value, objp){
         struct symbol_node *node = (struct symbol_node *)(*objp);
         if(strcmp(node->name, symbol->name) == 0){
-            printf("Declaration shadows a variable in the global scope;name:%s clang(-Wshadow)\n", symbol->name);
+            printf("[Warning]: Declaration shadows a variable in the global scope;name:%s clang(-Wshadow)\n", symbol->name);
         }
     }
     dyn_list_for_each(&symbol_list.func_value, objp){
         struct symbol_node *node = (struct symbol_node *)(*objp);
         if(strcmp(node->name, symbol->name) == 0){
-            printf("Redefinition of '%s' clang(redefinition)\n", symbol->name);
-            abort();
+            if(symbol_list.sub_block_symbol_final == NULL){
+                printf("Redefinition of '%s' clang(redefinition)\n", symbol->name);
+                abort();
+            }else{
+                printf("[Warning]: Declaration shadows a variable in the local scope;name:%s clang(-Wshadow)\n", symbol->name);
+                repeat++;
+            }
         }
     }
-    dyn_list_push_double(&symbol_list.func_value, symbol);
+    struct sub_block_symbol *sub_list = symbol_list.sub_block_symbol;
+    while(sub_list != NULL){
+        dyn_list_for_each(&sub_list->sub_block_symbol, objp){
+            struct symbol_node *node = (struct symbol_node *)(*objp);
+            if(strcmp(node->name, symbol->name) == 0){
+                if(symbol_list.sub_block_symbol_final == sub_list){
+                    printf("Redefinition of '%s' clang(redefinition)\n", symbol->name);
+                    abort();
+                }else{
+                    printf("[Warning]: Declaration shadows a variable in the local scope;name:%s clang(-Wshadow)\n", symbol->name);
+                    repeat++;
+                }
+            }
+        }
+        sub_list = sub_list->next;
+    }
+    if(symbol_list.sub_block_symbol_final == NULL)
+        dyn_list_push_double(&symbol_list.func_value, symbol);
+    else
+        dyn_list_push_double(&symbol_list.sub_block_symbol_final->sub_block_symbol, symbol);
+    return repeat;
+}
+
+int symbol_list_append_sub_block(void){
+    struct sub_block_symbol *sub_list = malloc(sizeof(struct sub_block_symbol));
+    if(sub_list == NULL){
+        printf("[symbol_list_append_sub_block]: malloc error\n");
+        abort();
+    }
+    dyn_list_init(&sub_list->sub_block_symbol);
+    if(symbol_list.sub_block_symbol == NULL){
+        symbol_list.sub_block_symbol = sub_list;
+        symbol_list.sub_block_symbol_final = sub_list;
+        sub_list->prev = sub_list->next = NULL;
+        return 0;
+    }
+    symbol_list.sub_block_symbol_final->next = sub_list;
+    sub_list->prev = symbol_list.sub_block_symbol_final;
+    symbol_list.sub_block_symbol_final = sub_list;
+    sub_list->next = NULL;
+    return 0;
+}
+
+int symbol_list_del_sub_block(void){
+    assert(symbol_list.sub_block_symbol_final);
+    struct sub_block_symbol *sub_list = symbol_list.sub_block_symbol_final;
+    void **objp = NULL;
+    dyn_list_for_each(&symbol_list.sub_block_symbol_final->sub_block_symbol, objp){
+        struct symbol_node *symbol = (struct symbol_node *)(*objp);
+        free(symbol);
+    }
+    dyn_list_del(&symbol_list.sub_block_symbol_final->sub_block_symbol);
+    symbol_list.sub_block_symbol_final = symbol_list.sub_block_symbol_final->prev;
+    free(sub_list);
+    if(symbol_list.sub_block_symbol_final == NULL)
+        symbol_list.sub_block_symbol = NULL;
+    else
+        symbol_list.sub_block_symbol_final->next = NULL;
     return 0;
 }
 
 void *symbol_list_find_Variable(const char *name){
     void **objp = NULL;
-    dyn_list_for_each(&symbol_list.global_value, objp){
+    struct sub_block_symbol *sub_list = symbol_list.sub_block_symbol_final;
+    while(sub_list != NULL){
+        dyn_list_for_each(&sub_list->sub_block_symbol, objp){
+            struct symbol_node *node = (struct symbol_node *)(*objp);
+            if(strcmp(node->name, name) == 0)
+                return node->data;
+        }
+        sub_list = sub_list->prev;
+    }
+    dyn_list_for_each(&symbol_list.func_value, objp){
         struct symbol_node *symbol = (struct symbol_node *)(*objp);
         if(strcmp(symbol->name, name) == 0)
             return symbol->data;
     }
-    dyn_list_for_each(&symbol_list.func_value, objp){
+    dyn_list_for_each(&symbol_list.global_value, objp){
         struct symbol_node *symbol = (struct symbol_node *)(*objp);
         if(strcmp(symbol->name, name) == 0)
             return symbol->data;
@@ -90,9 +164,13 @@ void symbol_list_init(void){
     dyn_list_init(&symbol_list.global_value);
     dyn_list_init(&symbol_list.func_list);
     dyn_list_init(&symbol_list.func_value);
+    symbol_list.sub_block_symbol = NULL;
+    symbol_list.sub_block_symbol_final = NULL;
 }
 
 void symbol_list_del(void){
+    assert(symbol_list.sub_block_symbol == NULL);
+    assert(symbol_list.sub_block_symbol_final == NULL);
     void **objp = NULL;
     dyn_list_for_each(&symbol_list.global_value, objp){
         struct symbol_node *symbol = (struct symbol_node *)(*objp);
@@ -109,6 +187,19 @@ void symbol_list_del(void){
         free(symbol);
     }
     dyn_list_del(&symbol_list.func_value);
+}
+
+static int get_temp_label_num(void){
+    static int num = -1;
+    num++;
+    return num;
+}
+
+const char *get_temp_name(void){
+    char *str = (char *)koopa_num2str(get_temp_label_num());
+    const char *name = koopa_copy_name(temp_symbol, str);
+    free(str);
+    return name;
 }
 
 void dump_indent(FILE *outfile, int indent){

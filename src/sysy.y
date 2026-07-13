@@ -56,8 +56,9 @@ void yyerror(struct BaseAST **ast, const char *s);
 // 非终结符的类型定义
 %type <ast_val> FuncType FuncDef Block Stmt Number
 %type <ast_val> Exp PrimaryExp UnaryExp MulExp AddExp RelExp EqExp LogicExp // lv3：运算符
-%type <ast_val> ConstDecl_one VarDecl_one BlockItem LVal
-%type <list_val> Decl ConstDecl VarDecl
+%type <ast_val> ConstDecl_one VarDecl_one BlockItem LVal // lv4：变量和常量
+%type <list_val> Decl ConstDecl VarDecl // lv4：变量和常量
+%type <ast_val> sub_block // lv5：子语句块
 
 %%
 
@@ -95,6 +96,12 @@ FuncType: INT {
 
 Block: '{' BlockItem '}' {
     $$ = $2;
+}
+    | '{' '}' {
+    struct Block *block = Block_alloc();
+    if(block == NULL)
+        yyerror(NULL, "[Block]: memory not enough");
+    $$ = (struct BaseAST *)block;
 };
 
 BlockItem: Decl {
@@ -193,15 +200,34 @@ VarDecl_one: INT IDENT{
 Stmt: LVal '=' Exp ';' {
     struct assign *assign = assign_alloc($1, $3);
     if(assign == NULL)
-        yyerror(NULL, "[assign]: memory not enough");
+        yyerror(NULL, "[Stmt]: memory not enough");
     $$ = (struct BaseAST *)assign;
 }
+    | sub_block {
+    struct sub_block *sub_block = sub_block_alloc($1);
+    if(sub_block == NULL)
+        yyerror(NULL, "[Stmt]: memory not enough");
+    $$ = (struct BaseAST *)sub_block;
+}
+    | Exp ';' {
+    struct Stmt *stmt = Stmt_exp_alloc($1);
+    if(stmt == NULL)
+        yyerror(NULL, "[Stmt]: memory not enough");
+    $$ = (struct BaseAST *)stmt;
+}
+    | ';' {
+    $$ = NULL;
+}
     | RETURN Exp ';' {
-    struct Stmt *stmt = Stmt_alloc($2);
+    struct Stmt *stmt = Stmt_return_alloc($2);
     if(stmt == NULL)
         yyerror(NULL, "[Stmt]: memory not enough");
     $$ = (struct BaseAST *)stmt;
 };
+
+sub_block: Block{
+    $$ = $1;
+}
 
 Exp: LogicExp   { $$ = $1; };
 

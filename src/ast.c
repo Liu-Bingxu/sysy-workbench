@@ -126,6 +126,7 @@ static struct Value *Value_reduce(struct Value *exp){
                 printf("left value not define but use\n");
                 abort();
             }
+            ((struct Value_Leftvalue *)exp)->var = value_int;
             if(value_int->type == Variable_constant){
                 exp->base.free((struct BaseAST *)exp);
                 return Value_dup(((struct Variable_with_init *)value_int)->init_value);
@@ -151,64 +152,102 @@ static struct Value *Value_reduce(struct Value *exp){
     }
 }
 
+static int reduce_block(struct Block *block){
+    void **objp = NULL;
+    dyn_list_for_each(&block->stmt, objp){
+        struct Stmt *Stmt = (struct Stmt *)(*objp);
+        struct assign *assign = (struct assign *)(*objp);
+        struct Variable *Variable = (struct Variable *)(*objp);
+        struct sub_block *sub_block = (struct sub_block *)(*objp);
+        switch(Variable->Statement_type){
+            case Statement_sub_block:;
+                int ret = symbol_list_append_sub_block();
+                if(ret != 0){
+                    printf("[%s]: symbol_list_append_sub_block error\n", __func__);
+                    abort();
+                }
+                ret = reduce_block(sub_block->sub_block);
+                if(ret != 0){
+                    printf("[%s]: reduce_block error\n", __func__);
+                    abort();
+                }
+                ret = symbol_list_del_sub_block();
+                if(ret != 0){
+                    printf("[%s]: symbol_list_del_sub_block error\n", __func__);
+                    abort();
+                }
+                break;
+            case Statement_Variable:
+                switch (Variable->type) {
+                    case Variable_normal:
+                        break;
+                    case Variable_normal_with_init:
+                        ((struct Variable_with_init *)Variable)->init_value = Value_reduce(((struct Variable_with_init *)Variable)->init_value);
+                        assert(((struct Variable_with_init *)Variable)->init_value);
+                        break;
+                    case Variable_constant:
+                        ((struct Variable_with_init *)Variable)->init_value = Value_reduce(((struct Variable_with_init *)Variable)->init_value);
+                        // 常量一定可以编译期求值
+                        assert(((struct Variable_with_init *)Variable)->init_value);
+                        assert(((struct Variable_with_init *)Variable)->init_value->type == Value_Integer);
+                        break;
+                    default:
+                        printf("Unsupport type error\n");
+                        abort();
+                }
+                Variable->repeat = symbol_list_append_value(Variable, Variable->name);
+                if(Variable->repeat < 0){
+                    printf("[%s]: symbol_list_append_value error\n", __func__);
+                    abort();
+                }
+                break;
+            case Statement_exp:
+                Stmt->use_value = Value_reduce(Stmt->use_value);
+                assert(Stmt->use_value);
+                if(Stmt->use_value->type == Value_Integer){
+                    struct Variable_with_init *constant = Variable_constant_alloc(NULL, (struct BaseAST *)Stmt->use_value);
+                    free(Stmt);
+                    *objp = constant;
+                }
+                break;
+            case Statement_assign:
+                assign->lvalue = Value_reduce(assign->lvalue);
+                assert(assign->lvalue->type == Value_Leftvalue);
+            case Statement_return:
+                Stmt->use_value = Value_reduce(Stmt->use_value);
+                assert(Stmt->use_value);
+                break;
+            default:
+                printf("Unsupport type error\n");
+                abort();
+        }
+    }
+    return 0;
+}
+
+static int reduce_funcdef(struct FuncDef *funcdef){
+    int ret = symbol_list_append_func(funcdef, funcdef->ident);
+    if(ret != 0){
+        printf("[%s]: symbol_list_append_func error\n", __func__);
+        abort();
+    }
+    return reduce_block(funcdef->block);
+}
+
 int reduce_ast(struct BaseAST *ast){
     struct CompUnitAST *CompUnit = (struct CompUnitAST *)ast;
     symbol_list_init();
     void **objp = NULL;
     dyn_list_for_each(&CompUnit->funcdef, objp){
         struct FuncDef *funcdef = (struct FuncDef *)(*objp);
-        symbol_list_append_func(funcdef, funcdef->ident);
-        void **objp2 = NULL;
-        dyn_list_for_each(&funcdef->block->stmt, objp2){
-            struct Stmt *Stmt = (struct Stmt *)(*objp2);
-            struct Variable *Variable = (struct Variable *)(*objp2);
-            switch(Variable->Statement_type){
-                case Statement_Variable:
-                    switch (Variable->type) {
-                        case Variable_normal:
-                            break;
-                        case Variable_normal_with_init:
-                            ((struct Variable_with_init *)Variable)->init_value = Value_reduce(((struct Variable_with_init *)Variable)->init_value);
-                            assert(((struct Variable_with_init *)Variable)->init_value);
-                            break;
-                        case Variable_constant:
-                            ((struct Variable_with_init *)Variable)->init_value = Value_reduce(((struct Variable_with_init *)Variable)->init_value);
-                            // 常量一定可以编译期求值
-                            assert(((struct Variable_with_init *)Variable)->init_value);
-                            assert(((struct Variable_with_init *)Variable)->init_value->type == Value_Integer);
-                            break;
-                        default:
-                            printf("Unsupport type error\n");
-                            abort();
-                    }
-                    symbol_list_append_value(Variable, Variable->name);
-                    break;
-                case Statement_assign:
-                case Statement_return:
-                    Stmt->use_value = Value_reduce(Stmt->use_value);
-                    assert(Stmt->use_value);
-                    break;
-                default:
-                    printf("Unsupport type error\n");
-                    abort();
-            }
+        int ret = reduce_funcdef(funcdef);
+        if(ret != 0){
+            printf("[%s]: symbol_list_append_func error\n", __func__);
+            abort();
         }
     }
     symbol_list_del();
     return 0;
-}
-
-static int get_temp_label_num(void){
-    static int num = -1;
-    num++;
-    return num;
-}
-
-static const char *get_temp_name(void){
-    char *str = (char *)koopa_num2str(get_temp_label_num());
-    const char *name = koopa_copy_name(temp_symbol, str);
-    free(str);
-    return name;
 }
 
 static const char *koopa_type_str(char *type){
@@ -262,7 +301,7 @@ static void Value_Leftvalue_dump_koopa_text(struct BaseAST *self, int indent, FI
     struct Value_Leftvalue *value = (struct Value_Leftvalue *)self;
     free((void *)value->base.name);
     value->base.name = get_temp_name();
-    dump_indent(outfile, indent); fprintf(outfile, "%s = load @%s\n", value->base.name, value->name);
+    dump_indent(outfile, indent); fprintf(outfile, "%s = load @%s_%d\n", value->base.name, value->name, value->var->repeat);
 }
 
 static void Value_Leftvalue_free(struct BaseAST *self){
@@ -320,7 +359,7 @@ static void Value_operation_free(struct BaseAST *self){
 
 static void Variable_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
     struct Variable *var = (struct Variable *)self;
-    dump_indent(outfile, indent); fprintf(outfile, "@%s = alloc i32\n", var->name);
+    dump_indent(outfile, indent); fprintf(outfile, "@%s_%d = alloc i32\n", var->name, var->repeat);
 }
 
 static void Variable_free(struct BaseAST *self){
@@ -331,22 +370,23 @@ static void Variable_free(struct BaseAST *self){
 
 static void Variable_with_init_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
     struct Variable_with_init *var = (struct Variable_with_init *)self;
-    dump_indent(outfile, indent); fprintf(outfile, "@%s = alloc i32\n", var->base.name);
+    dump_indent(outfile, indent); fprintf(outfile, "@%s_%d = alloc i32\n", var->base.name, var->base.repeat);
     const char *name = NULL;
     switch (var->init_value->type) {
         case Value_Integer:
-            dump_indent(outfile, indent); fprintf(outfile, "store %d, @%s\n", 
-                    ((struct Value_Integer *)var->init_value)->integer, var->base.name);
+            dump_indent(outfile, indent); fprintf(outfile, "store %d, @%s_%d\n", 
+                    ((struct Value_Integer *)var->init_value)->integer, var->base.name, var->base.repeat);
             break;
         case Value_Leftvalue:
             name = get_temp_name();
-            dump_indent(outfile, indent); fprintf(outfile, "%s = load %s\n", name, var->init_value->name);
-            dump_indent(outfile, indent); fprintf(outfile, "store %s, @%s\n", name, var->base.name);
+            dump_indent(outfile, indent); fprintf(outfile, "%s = load %s_%d\n", name, var->init_value->name, 
+                                                ((struct Value_Leftvalue *)var->init_value)->var->repeat);
+            dump_indent(outfile, indent); fprintf(outfile, "store %s, @%s_%d\n", name, var->base.name, var->base.repeat);
             free((void *)name);
             break;
         case Value_operation:
             var->init_value->base.dump_koopa_text((struct BaseAST *)var->init_value, indent, outfile);
-            dump_indent(outfile, indent); fprintf(outfile, "store %s, @%s\n", var->init_value->name, var->base.name);
+            dump_indent(outfile, indent); fprintf(outfile, "store %s, @%s_%d\n", var->init_value->name, var->base.name, var->base.repeat);
             break;
         default:
             printf("Unkown type error\n");
@@ -371,6 +411,10 @@ static void Variable_constant_free(struct BaseAST *self){
 
 static void Stmt_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
     struct Stmt *Stmt = (struct Stmt *)self;
+    if(Stmt->Statement_type == Statement_exp){
+        Stmt->use_value->base.dump_koopa_text((struct BaseAST *)Stmt->use_value, indent, outfile);
+        return;
+    }
     switch (Stmt->use_value->type) {
         case Value_Integer:
             dump_indent(outfile, indent); fprintf(outfile, "ret %d\n", ((struct Value_Integer *)Stmt->use_value)->integer);
@@ -398,13 +442,15 @@ static void assign_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfi
     assert(assign->lvalue->type == Value_Leftvalue);
     switch (assign->base.use_value->type) {
         case Value_Integer:
-            dump_indent(outfile, indent); fprintf(outfile, "store %d, %s\n", 
-                        ((struct Value_Integer *)assign->base.use_value)->integer, assign->lvalue->name);
+            dump_indent(outfile, indent); fprintf(outfile, "store %d, %s_%d\n", 
+                        ((struct Value_Integer *)assign->base.use_value)->integer, assign->lvalue->name, 
+                        ((struct Value_Leftvalue *)assign->lvalue)->var->repeat);
             break;
         case Value_Leftvalue:
         case Value_operation:
             assign->base.use_value->base.dump_koopa_text((struct BaseAST *)assign->base.use_value, indent, outfile);
-            dump_indent(outfile, indent); fprintf(outfile, "store %s, %s\n", assign->base.use_value->name, assign->lvalue->name);
+            dump_indent(outfile, indent); fprintf(outfile, "store %s, %s_%d\n", assign->base.use_value->name, assign->lvalue->name, 
+                        ((struct Value_Leftvalue *)assign->lvalue)->var->repeat);
             break;
         default:
             printf("Unkown type error\n");
@@ -418,6 +464,15 @@ static void assign_free(struct BaseAST *self){
     assign->base.use_value->base.free((struct BaseAST *)assign->base.use_value);
     assign->lvalue->base.free((struct BaseAST *)assign->lvalue);
     free(assign);
+}
+
+static void sub_block_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
+    struct sub_block *sub_block = (struct sub_block *)self;
+    void **objp = NULL;
+    dyn_list_for_each(&sub_block->sub_block->stmt, objp){
+        struct Stmt *stmt = (struct Stmt *)(*objp);
+        stmt->base.dump_koopa_text((struct BaseAST *)stmt, indent + 1, outfile);
+    }
 }
 
 static void Block_dump_koopa_text(struct BaseAST *self, int indent, FILE *outfile){
@@ -512,6 +567,7 @@ struct Value_Leftvalue *Value_Leftvalue_alloc(const char *name){
     Value->base.type        = Value_Leftvalue;
     Value->base.name        = koopa_copy_name(name_symbol, name);
     Value->name             = name;
+    Value->var              = NULL;
     return Value;
 }
 
@@ -534,6 +590,7 @@ struct Variable *Variable_alloc(const char *name){
     var->base.dump_koopa_text = Variable_dump_koopa_text;
     var->base.free = Variable_free;
     var->name = name;
+    var->repeat = 0;
     var->Statement_type = Statement_Variable;
     var->type = Variable_normal;
     return var;
@@ -545,6 +602,7 @@ struct Variable_with_init *Variable_with_init_alloc(const char *name, struct Bas
     // 由于数据类型一样，释放函数自然一样
     var_init->base.base.free = Variable_constant_free;
     var_init->base.name = name;
+    var_init->base.repeat = 0;
     var_init->base.Statement_type = Statement_Variable;
     var_init->base.type = Variable_normal_with_init;
     var_init->init_value = (struct Value *)exp;
@@ -556,13 +614,25 @@ struct Variable_with_init *Variable_constant_alloc(const char *name, struct Base
     constant->base.base.dump_koopa_text = Variable_constant_dump_koopa_text;
     constant->base.base.free = Variable_constant_free;
     constant->base.name = name;
+    constant->base.repeat = 0;
     constant->base.Statement_type = Statement_Variable;
     constant->base.type = Variable_constant;
     constant->init_value = (struct Value *)exp;
     return constant;
 }
 
-struct Stmt *Stmt_alloc(struct BaseAST *value){
+struct Stmt *Stmt_exp_alloc(struct BaseAST *value){
+    struct Stmt *Stmt = malloc(sizeof(struct Stmt));
+    if(Stmt == NULL)
+        return NULL;
+    Stmt->base.dump_koopa_text = Stmt_dump_koopa_text;
+    Stmt->base.free = Stmt_free;
+    Stmt->use_value = (struct Value *)value;
+    Stmt->Statement_type = Statement_exp;
+    return Stmt;
+}
+
+struct Stmt *Stmt_return_alloc(struct BaseAST *value){
     struct Stmt *Stmt = malloc(sizeof(struct Stmt));
     if(Stmt == NULL)
         return NULL;
@@ -583,6 +653,17 @@ struct assign *assign_alloc(struct BaseAST *lvalue, struct BaseAST *exp){
     assign->base.Statement_type = Statement_assign;
     assign->lvalue = (struct Value *)lvalue;
     return assign;
+}
+
+struct sub_block *sub_block_alloc(struct BaseAST *sub_block){
+    struct sub_block *stmt_block = malloc(sizeof(struct sub_block));
+    if(stmt_block == NULL)
+        return NULL;
+    stmt_block->base.dump_koopa_text = sub_block_dump_koopa_text;
+    stmt_block->base.free = Stmt_free;
+    stmt_block->Statement_type = Statement_sub_block;
+    stmt_block->sub_block = (struct Block *)sub_block;
+    return stmt_block;
 }
 
 struct Block *Block_alloc(void){
@@ -607,6 +688,8 @@ int Block_append_Decl(struct BaseAST *self, dynamic_list_t *decl_list){
 }
 
 int Block_append_Stmt(struct BaseAST *self, struct BaseAST *stmt){
+    if(stmt == NULL)
+        return 0;
     struct Block *Block = (struct Block *)self;
     dyn_list_push_linear(&Block->stmt, stmt, 1);
     return 0;

@@ -10,8 +10,10 @@ struct BaseAST{
 };
 
 typedef enum Statement_type_enum{
+    Statement_exp,
     Statement_return,
     Statement_assign,
+    Statement_sub_block,
     Statement_Variable,
 }Statement_type_enum_t;
 
@@ -26,6 +28,7 @@ struct Variable{
     Statement_type_enum_t   Statement_type;
     Variable_type_enum_t    type;
     const char              *name;
+    int                     repeat;
 };
 
 struct Variable_with_init{
@@ -74,6 +77,7 @@ struct Value_Integer{
 struct Value_Leftvalue{
     struct Value     base;
     const char      *name;
+    struct Variable *var;
 };
 
 struct Value_operation{
@@ -87,6 +91,12 @@ struct Stmt{
     struct BaseAST          base;
     Statement_type_enum_t   Statement_type;
     struct Value           *use_value;
+};
+
+struct sub_block{
+    struct BaseAST          base;
+    Statement_type_enum_t   Statement_type;
+    struct Block           *sub_block;
 };
 
 struct assign{
@@ -129,8 +139,10 @@ struct Variable *Variable_alloc(const char *name);
 struct Variable_with_init *Variable_with_init_alloc(const char *name, struct BaseAST *exp);
 struct Variable_with_init *Variable_constant_alloc(const char *name, struct BaseAST *exp);
 
-struct Stmt *Stmt_alloc(struct BaseAST *value);
+struct Stmt *Stmt_exp_alloc(struct BaseAST *value);
+struct Stmt *Stmt_return_alloc(struct BaseAST *value);
 struct assign *assign_alloc(struct BaseAST *lvalue, struct BaseAST *exp);
+struct sub_block *sub_block_alloc(struct BaseAST *sub_block);
 
 struct Block *Block_alloc(void);
 int           Block_append_Decl(struct BaseAST *self, dynamic_list_t *decl_list);

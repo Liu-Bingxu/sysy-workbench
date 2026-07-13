@@ -9,10 +9,18 @@ struct symbol_node{
     const char  *name;
 };
 
+struct sub_block_symbol{
+    struct sub_block_symbol *prev;
+    struct sub_block_symbol *next;
+    dynamic_list_t          sub_block_symbol;
+};
+
 struct symbol_list{
     dynamic_list_t global_value;
     dynamic_list_t func_list;
     dynamic_list_t func_value;
+    struct sub_block_symbol *sub_block_symbol;
+    struct sub_block_symbol *sub_block_symbol_final;
 };
 
 int symbol_list_append_global_value(void *data, const char *name);
@@ -21,11 +29,16 @@ int symbol_list_append_func(void *data, const char *name);
 
 int symbol_list_append_value(void *data, const char *name);
 
+int symbol_list_append_sub_block(void);
+int symbol_list_del_sub_block(void);
+
 void *symbol_list_find_Variable(const char *name);
 
 void symbol_list_init(void);
 
 void symbol_list_del(void);
+
+const char *get_temp_name(void);
 
 void dump_indent(FILE *outfile, int indent);
 

@@ -3,19 +3,6 @@
 #include "util.h"
 #include "koopa_self.h"
 
-static int get_temp_label_num(void){
-    static int num = -1;
-    num++;
-    return num;
-}
-
-static const char *get_temp_name(void){
-    char *str = (char *)koopa_num2str(get_temp_label_num());
-    const char *name = koopa_copy_name(temp_symbol, str);
-    free(str);
-    return name;
-}
-
 static struct Koopa_type *AST2Koopa_type(struct FuncType *ast_type){
     struct Koopa_type *type = malloc(sizeof(struct Koopa_type));
     if(type == NULL){
@@ -86,6 +73,9 @@ static struct Koopa_Value * Koopa_parser_temp_value(struct Value *value, dynamic
 }
 
 static int Koopa_parser_decl(struct Variable *Variable, struct Koopa_Basic_block *Basic_block){
+    // 跳过常量语句，因为它的作用已经在reduce中完成了
+    if(Variable->type == Variable_constant)
+        return 0;
     struct Koopa_Value *value = malloc(sizeof(struct Koopa_Value));
     if(value == NULL){
         printf("[Koopa_parser_decl]: malloc error\n");
@@ -93,8 +83,8 @@ static int Koopa_parser_decl(struct Variable *Variable, struct Koopa_Basic_block
     }
     value->kind = KOOPA_SELF_RVT_ALLOC;
     value->name = koopa_copy_name(name_symbol, Variable->name);
-    int ret = symbol_list_append_value(value, value->name);
-    if(ret != 0){
+    value->data.alloc.repeat = symbol_list_append_value(value, value->name);
+    if(value->data.alloc.repeat < 0){
         printf("[Koopa_parser_decl]: symbol_list_append_value error\n");
         abort();
     }
@@ -143,15 +133,22 @@ static int Koopa_parser_Stmt_assign(struct Stmt *ret_stmt, struct Koopa_Basic_bl
     return 0;
 }
 
-static int Koopa_parser_Stmt_return(struct Stmt *ret_stmt, struct Koopa_Basic_block *Basic_block){
+static int Koopa_parser_Stmt_return(struct Stmt *stmt, struct Koopa_Basic_block *Basic_block){
+    struct Koopa_Value *ret_value = Koopa_parser_temp_value(stmt->use_value, &Basic_block->value_dyn_list);
+    if(ret_value == NULL){
+        printf("[Koopa_parser_Stmt_return]: Koopa_parser_temp_value error\n");
+        abort();
+    }
+    if(stmt->Statement_type == Statement_exp){
+        if(ret_value->kind == KOOPA_SELF_RVT_INTEGER){
+            ret_value->name = get_temp_name();
+            dyn_list_push_linear(&Basic_block->value_dyn_list, ret_value, 1);
+        }
+        return 0;
+    }
     struct Koopa_Value *value = malloc(sizeof(struct Koopa_Value));
     if(value == NULL){
         printf("[Koopa_parser_Stmt_return]: malloc error\n");
-        abort();
-    }
-    struct Koopa_Value *ret_value = Koopa_parser_temp_value(ret_stmt->use_value, &Basic_block->value_dyn_list);
-    if(ret_value == NULL){
-        printf("[Koopa_parser_Stmt_return]: Koopa_parser_temp_value error\n");
         abort();
     }
     value->kind = KOOPA_SELF_RVT_RETURN;
@@ -161,23 +158,33 @@ static int Koopa_parser_Stmt_return(struct Stmt *ret_stmt, struct Koopa_Basic_bl
     return 0;
 }
 
-static int Koopa_parser_block(struct Block *Block, dynamic_list_t *koopa_block_list){
-    struct Koopa_Basic_block *Basic_block = malloc(sizeof(struct Koopa_Basic_block));
-    if(Basic_block == NULL){
-        printf("[Koopa_parser_block]: malloc error\n");
-        abort();
-    }
-    Basic_block->name = strdup("%entry");
-    dyn_list_init(&Basic_block->value_dyn_list);
+static int Koopa_parser_block(struct Block *Block, dynamic_list_t *koopa_block_list, struct Koopa_Basic_block *Basic_block){
     void **objp = NULL;
+    // TODO 现在不会增加基本块
+    (void)koopa_block_list;
     dyn_list_for_each(&Block->stmt, objp){
         struct Stmt *stmt = (struct Stmt *)(*objp);
         struct Variable *Variable = (struct Variable *)(*objp);
+        struct sub_block *sub_block = (struct sub_block *)(*objp);
         int ret = 0;
-        // 跳过常量语句，因为它的作用已经在reduce中完成了
-        if((stmt->Statement_type == Statement_Variable) && (Variable->type == Variable_constant))
-            continue;
         switch (stmt->Statement_type) {
+            case Statement_sub_block:;
+                ret = symbol_list_append_sub_block();
+                if(ret != 0){
+                    printf("[%s]: symbol_list_append_sub_block error\n", __func__);
+                    abort();
+                }
+                ret = Koopa_parser_block(sub_block->sub_block, koopa_block_list, Basic_block);
+                if(ret != 0){
+                    printf("[%s]: Koopa_parser_block error\n", __func__);
+                    abort();
+                }
+                ret = symbol_list_del_sub_block();
+                if(ret != 0){
+                    printf("[%s]: symbol_list_del_sub_block error\n", __func__);
+                    abort();
+                }
+                break;
             case Statement_Variable:
                 ret = Koopa_parser_decl(Variable, Basic_block);
                 if(ret != 0){
@@ -192,6 +199,7 @@ static int Koopa_parser_block(struct Block *Block, dynamic_list_t *koopa_block_l
                     abort();
                 }
                 break;
+            case Statement_exp:
             case Statement_return:
                 ret = Koopa_parser_Stmt_return(stmt, Basic_block);
                 if(ret != 0){
@@ -204,7 +212,6 @@ static int Koopa_parser_block(struct Block *Block, dynamic_list_t *koopa_block_l
                 abort();
         }
     }
-    dyn_list_push_linear(koopa_block_list, Basic_block, 1);
     return 0;
 }
 
@@ -229,7 +236,15 @@ static int Koopa_parser_func_def_list(dynamic_list_t *funcdef_list, dynamic_list
         // TODO 现在没有函数参数
         dyn_list_init(&func_def->paramter_dyn_list);
         dyn_list_init(&func_def->block_dyn_list);
-        Koopa_parser_block(funcdef->block, &func_def->block_dyn_list);
+        struct Koopa_Basic_block *Basic_block = malloc(sizeof(struct Koopa_Basic_block));
+        if(Basic_block == NULL){
+            printf("[Koopa_parser_block]: malloc error\n");
+            abort();
+        }
+        Basic_block->name = strdup("%entry");
+        dyn_list_init(&Basic_block->value_dyn_list);
+        dyn_list_push_linear(&func_def->block_dyn_list, Basic_block, 1);
+        Koopa_parser_block(funcdef->block, &func_def->block_dyn_list, Basic_block);
         dyn_list_push_linear(koopa_funcdef_list, func_def, 1);
     }
     return 0;
@@ -268,8 +283,8 @@ static void Koopa_self_value_destory(struct Koopa_Value *value){
                 Koopa_self_value_destory(value->data.Return.value);
             break;
         case KOOPA_SELF_RVT_ALLOC:
-            free((void *)value->name);
         case KOOPA_SELF_RVT_INTEGER:
+            free((void *)value->name);
             break;
         case KOOPA_SELF_RVT_BINARY:
             if(value->data.Operation.left_kind == KOOPA_SELF_RVT_INTEGER)
@@ -391,19 +406,19 @@ static void Koopa_self_binary_value_dump(struct Koopa_Value *value, FILE *outfil
 }
 
 static void Koopa_self_alloc_value_dump(struct Koopa_Value *value, FILE *outfile, int indent){
-    dump_indent(outfile, indent); fprintf(outfile, "%s = alloc i32\n", value->name);
+    dump_indent(outfile, indent); fprintf(outfile, "%s_%d = alloc i32\n", value->name, value->data.alloc.repeat);
 }
 
 static void Koopa_self_load_value_dump(struct Koopa_Value *value, FILE *outfile, int indent){
-    dump_indent(outfile, indent); fprintf(outfile, "%s = load %s\n", value->name, value->data.load.src->name);
+    dump_indent(outfile, indent); fprintf(outfile, "%s = load %s_%d\n", value->name, value->data.load.src->name, value->data.load.src->data.alloc.repeat);
 }
 
 static void Koopa_self_store_value_dump(struct Koopa_Value *value, FILE *outfile, int indent){
     dump_indent(outfile, indent); 
     if(value->data.store.value->kind == KOOPA_SELF_RVT_INTEGER)
-        fprintf(outfile, "store %d, %s\n", value->data.store.value->data.Integer.value, value->data.store.dest->name);
+        fprintf(outfile, "store %d, %s_%d\n", value->data.store.value->data.Integer.value, value->data.store.dest->name, value->data.store.dest->data.alloc.repeat);
     else
-        fprintf(outfile, "store %s, %s\n", value->data.store.value->name, value->data.store.dest->name);
+        fprintf(outfile, "store %s, %s_%d\n", value->data.store.value->name, value->data.store.dest->name, value->data.store.dest->data.alloc.repeat);
 }
 
 static void Koopa_self_ret_value_dump(struct Koopa_Value *value, FILE *outfile, int indent){

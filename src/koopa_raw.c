@@ -413,7 +413,7 @@ static koopa_error_code_t koopa_generate_inst_from_Variable(struct Variable *Var
         return KOOPA_EC_SUCCESS;
     koopa_raw_value_t  alloc_value = koopa_generate_alloc_value(koopa_copy_name(name_symbol, Variable->name));
     int ret = symbol_list_append_value((void *)alloc_value, alloc_value->name);
-    if(ret != 0){
+    if(ret < 0){
         printf("[koopa_generate_inst_from_Variable] append_value error\n");
         abort();
     }
@@ -464,6 +464,16 @@ static koopa_error_code_t koopa_generate_inst_from_Stmt(struct Stmt *stmt, koopa
         printf("[koopa_generate_inst_from_Stmt] generate value_for_exp error\n");
         abort();
     }
+    if(stmt->Statement_type == Statement_exp){
+        if(ret_value->kind.tag == KOOPA_RVT_INTEGER){
+            koopa_error_code_t code = slice_insert(insts, ret_value);
+            if(code != KOOPA_EC_SUCCESS){
+                printf("[koopa_generate_inst_from_Stmt] insert exp inst error: %s\n", koopa_error_code_str(code));
+                abort();
+            }
+        }
+        return KOOPA_EC_SUCCESS;
+    }
     koopa_raw_value_t value = koopa_generate_ret_value(ret_value);
     koopa_error_code_t code = slice_insert(insts, value);
     if(code != KOOPA_EC_SUCCESS){
@@ -473,40 +483,33 @@ static koopa_error_code_t koopa_generate_inst_from_Stmt(struct Stmt *stmt, koopa
     return KOOPA_EC_SUCCESS;
 }
 
-static koopa_error_code_t koopa_generate_basic_block(struct Block *block, koopa_raw_slice_t *bbs){
-    bbs->kind = KOOPA_RSIK_BASIC_BLOCK;
-    bbs->len  = 1;
-    bbs->buffer = malloc(sizeof(void *) * bbs->len);
-    if(bbs->buffer == NULL){
-        printf("[koopa_generate_basic_block] malloc error\n");
-        abort();
-    }
-    koopa_raw_basic_block_data_t *basic_block = malloc(sizeof(koopa_raw_basic_block_data_t));
-    if(basic_block == NULL){
-        printf("[koopa_generate_basic_block] malloc error\n");
-        abort();
-    }
-    // TODO 现在基本块没有参数
-    dynamic_list_t param_list;
-    dyn_list_init(&param_list);
-    koopa_error_code_t code = koopa_generate_param(&param_list, &basic_block->params);
-    if(code != KOOPA_EC_SUCCESS){
-        printf("[koopa_generate_basic_block] generate param error: %s\n", koopa_error_code_str(code));
-        abort();
-    }
-    // TODO 现在基本块没有被引用
-    basic_block->used_by.len = 0;
-    basic_block->used_by.kind = KOOPA_RSIK_VALUE;
-    basic_block->used_by.buffer = NULL;
-    basic_block->name = koopa_copy_name(temp_symbol, "entry");
-    basic_block->insts.kind = KOOPA_RSIK_VALUE;
-    basic_block->insts.len  = 0;
-    basic_block->insts.buffer = NULL;
+static koopa_error_code_t koopa_generate_basic_block(struct Block *block, koopa_raw_slice_t *bbs, koopa_raw_basic_block_data_t *basic_block){
+    koopa_error_code_t code = KOOPA_EC_SUCCESS;
     void **objp = NULL;
+    // TODO 现在不会增加基本块
+    (void)bbs;
     dyn_list_for_each(&block->stmt, objp){
         struct Stmt *stmt = (struct Stmt *)(*objp);
         struct Variable *Variable = (struct Variable *)(*objp);
+        struct sub_block *sub_block = (struct sub_block *)(*objp);
         switch (stmt->Statement_type) {
+            case Statement_sub_block:;
+                int ret = symbol_list_append_sub_block();
+                if(ret != 0){
+                    printf("[%s]: symbol_list_append_sub_block error\n", __func__);
+                    abort();
+                }
+                ret = koopa_generate_basic_block(sub_block->sub_block, bbs, basic_block);
+                if(ret != 0){
+                    printf("[%s]: koopa_generate_basic_block error\n", __func__);
+                    abort();
+                }
+                ret = symbol_list_del_sub_block();
+                if(ret != 0){
+                    printf("[%s]: symbol_list_del_sub_block error\n", __func__);
+                    abort();
+                }
+                break;
             case Statement_Variable:
                 code = koopa_generate_inst_from_Variable(Variable, &basic_block->insts);
                 if(code != KOOPA_EC_SUCCESS){
@@ -521,6 +524,7 @@ static koopa_error_code_t koopa_generate_basic_block(struct Block *block, koopa_
                     abort();
                 }
                 break;
+            case Statement_exp:
             case Statement_return:
                 code = koopa_generate_inst_from_Stmt(stmt, &basic_block->insts);
                 if(code != KOOPA_EC_SUCCESS){
@@ -533,7 +537,6 @@ static koopa_error_code_t koopa_generate_basic_block(struct Block *block, koopa_
                 abort();
             }
     }
-    bbs->buffer[0] = basic_block;
     return KOOPA_EC_SUCCESS;
 }
 
@@ -573,7 +576,34 @@ static koopa_error_code_t koopa_generate_func_list(const dynamic_list_t *func_li
             printf("[koopa_generate_ast_to_raw] generate type error\n");
             abort();
         }
-        code = koopa_generate_basic_block(funcdef->block, &func->bbs);
+        func->bbs.kind = KOOPA_RSIK_BASIC_BLOCK;
+        func->bbs.len  = 1;
+        func->bbs.buffer = malloc(sizeof(void *) * func->bbs.len);
+        if(func->bbs.buffer == NULL){
+            printf("[koopa_generate_ast_to_raw] malloc error\n");
+            abort();
+        }
+        koopa_raw_basic_block_data_t *basic_block = malloc(sizeof(koopa_raw_basic_block_data_t));
+        if(basic_block == NULL){
+            printf("[koopa_generate_ast_to_raw] malloc error\n");
+            abort();
+        }
+        // TODO 现在基本块没有参数
+        code = koopa_generate_param(&param_list, &basic_block->params);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[koopa_generate_basic_block] generate param error: %s\n", koopa_error_code_str(code));
+            abort();
+        }
+        // TODO 现在基本块没有被引用
+        basic_block->used_by.len = 0;
+        basic_block->used_by.kind = KOOPA_RSIK_VALUE;
+        basic_block->used_by.buffer = NULL;
+        basic_block->name = koopa_copy_name(temp_symbol, "entry");
+        basic_block->insts.kind = KOOPA_RSIK_VALUE;
+        basic_block->insts.len  = 0;
+        basic_block->insts.buffer = NULL;
+        func->bbs.buffer[0] = basic_block;
+        code = koopa_generate_basic_block(funcdef->block, &func->bbs, basic_block);
         if(code != KOOPA_EC_SUCCESS){
             printf("[koopa_generate_ast_to_raw] generate basic block error: %s\n", koopa_error_code_str(code));
             abort();
