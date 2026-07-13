@@ -76,9 +76,8 @@ all:$(BUILD_DIR)/$(TARGET_EXEC)
 docker:
 	@docker run -it --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
 
-level ?= 1
 test:
-	@docker run -it --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev autotest -koopa -s lv$(level) /root/compiler
+	@docker run -it --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash /root/compiler/run.sh
 
 gen_compile_commands:
 	@docker run --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev make -n all -C compiler > build.log
