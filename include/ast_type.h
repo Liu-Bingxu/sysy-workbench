@@ -5,7 +5,7 @@
 #include "dynamic_list.h"
 
 struct BaseAST{
-    void (*dump_koopa_text)(struct BaseAST *self, int indent, FILE *outfile);
+    int  (*dump_koopa_text)(struct BaseAST *self, FILE *outfile);
     void (*free)(struct BaseAST *self);
 };
 
@@ -13,6 +13,7 @@ typedef enum Statement_type_enum{
     Statement_exp,
     Statement_return,
     Statement_assign,
+    Statement_if_block,
     Statement_sub_block,
     Statement_Variable,
 }Statement_type_enum_t;
@@ -60,6 +61,8 @@ typedef enum Value_op_type_enum{
     Value_op_shl,
     Value_op_shr,
     Value_op_sar,
+    Value_op_logic_and,
+    Value_op_logic_or,
 }Value_op_type_enum_t;
 
 struct Value{
@@ -97,6 +100,14 @@ struct sub_block{
     struct BaseAST          base;
     Statement_type_enum_t   Statement_type;
     struct Block           *sub_block;
+};
+
+struct if_block{
+    struct BaseAST          base;
+    Statement_type_enum_t   Statement_type;
+    struct Value           *exp;
+    struct Stmt            *if_Stmt;
+    struct Stmt            *else_Stmt;
 };
 
 struct assign{
@@ -142,6 +153,8 @@ struct Variable_with_init *Variable_constant_alloc(const char *name, struct Base
 struct Stmt *Stmt_exp_alloc(struct BaseAST *value);
 struct Stmt *Stmt_return_alloc(struct BaseAST *value);
 struct assign *assign_alloc(struct BaseAST *lvalue, struct BaseAST *exp);
+struct if_block *if_block_alloc(struct BaseAST *exp, struct BaseAST *if_Stmt);
+struct if_block *if_else_block_alloc(struct BaseAST *exp, struct BaseAST *if_Stmt, struct BaseAST *else_Stmt);
 struct sub_block *sub_block_alloc(struct BaseAST *sub_block);
 
 struct Block *Block_alloc(void);

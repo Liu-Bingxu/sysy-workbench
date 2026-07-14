@@ -31,7 +31,7 @@ enum output_mode{
 void output_koopa(struct BaseAST *ast, FILE *fp, enum output_mode mode){
     switch (mode) {
         case out_ast:
-            ast->dump_koopa_text(ast, 0, fp);
+            ast->dump_koopa_text(ast, fp);
             return;
         case out_koopa_self:;
             struct Koopa_Program *Program = NULL;
@@ -66,7 +66,7 @@ void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
             koopa_raw_destory(&raw_program);
             return;
         case out_ast:
-            ast->dump_koopa_text(ast, 0, tempfile);
+            ast->dump_koopa_text(ast, tempfile);
             break;
         case out_koopa_self:;
             int ret = Koopa_self_Program_parser((struct CompUnitAST *)ast, &Program);

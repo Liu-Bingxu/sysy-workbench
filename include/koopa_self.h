@@ -99,6 +99,16 @@ struct Koopa_Operation{
     enum Koopa_Value_kind right_kind;
 };
 
+struct Koopa_Branch{
+    struct Koopa_Value       *br_value;
+    struct Koopa_Basic_block *true_Basic_block;
+    struct Koopa_Basic_block *false_Basic_block;
+};
+
+struct Koopa_Jump{
+    struct Koopa_Basic_block *Basic_block;
+};
+
 struct Koopa_Return{
     struct Koopa_Value *value;
     enum Koopa_Value_kind ret_kind;
@@ -113,12 +123,14 @@ struct Koopa_Value{
         struct Koopa_Operation Operation;
         struct Koopa_load load;
         struct Koopa_store store;
+        struct Koopa_Branch branch;
+        struct Koopa_Jump jump;
         struct Koopa_Return  Return;
     }data;
 };
 
 struct Koopa_Basic_block{
-    char                *name;
+    const char          *name;
     dynamic_list_t      value_dyn_list;
 };
 

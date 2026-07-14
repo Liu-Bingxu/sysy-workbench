@@ -48,10 +48,19 @@ void yyerror(struct BaseAST **ast, const char *s);
 
 // lexer 返回的所有 token 种类的声明
 // 注意 IDENT 和 INT_CONST 会返回 token 的值, 分别对应 str_val 和 int_val
-%token  RETURN CONST GE LE EQ NE AND OR
+%token  RETURN CONST IF ELSE GE LE EQ NE AND OR
 %token <str_val> INT
 %token <str_val> IDENT
 %token <int_val> INT_CONST
+
+%left AND OR
+%left '&' '^' '|'
+%left EQ NE
+%left GE LE '<' '>'
+%left '+' '-'
+%left '*' '/' '%'
+%nonassoc THEN
+%nonassoc ELSE
 
 // 非终结符的类型定义
 %type <ast_val> FuncType FuncDef Block Stmt Number
@@ -59,6 +68,7 @@ void yyerror(struct BaseAST **ast, const char *s);
 %type <ast_val> ConstDecl_one VarDecl_one BlockItem LVal // lv4：变量和常量
 %type <list_val> Decl ConstDecl VarDecl // lv4：变量和常量
 %type <ast_val> sub_block // lv5：子语句块
+%type <ast_val> if_else_block // lv6：if语句块
 
 %%
 
@@ -209,6 +219,9 @@ Stmt: LVal '=' Exp ';' {
         yyerror(NULL, "[Stmt]: memory not enough");
     $$ = (struct BaseAST *)sub_block;
 }
+    | if_else_block {
+    $$ = $1;
+}
     | Exp ';' {
     struct Stmt *stmt = Stmt_exp_alloc($1);
     if(stmt == NULL)
@@ -227,6 +240,19 @@ Stmt: LVal '=' Exp ';' {
 
 sub_block: Block{
     $$ = $1;
+}
+
+if_else_block: IF '(' Exp ')' Stmt ELSE Stmt {
+    struct if_block *if_block = if_else_block_alloc($3, $5, $7);
+    if(if_block == NULL)
+        yyerror(NULL, "[if_else_block]: memory not enough");
+    $$ = (struct BaseAST *)if_block;
+}
+    | IF '(' Exp ')' Stmt %prec THEN {
+    struct if_block *if_block = if_block_alloc($3, $5);
+    if(if_block == NULL)
+        yyerror(NULL, "[if_block]: memory not enough");
+    $$ = (struct BaseAST *)if_block;
 }
 
 Exp: LogicExp   { $$ = $1; };
@@ -386,41 +412,17 @@ LogicExp: EqExp {
     $$ = (struct BaseAST *)value;
 }
     | LogicExp AND LogicExp {
-    struct Value_Integer *t1value = Value_Integer_alloc(0);
-    if(t1value == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_operation *lvalue = Value_operation_alloc($1, (struct BaseAST *)t1value, Value_op_ne);
-    if(lvalue == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_Integer *t2value = Value_Integer_alloc(0);
-    if(t2value == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_operation *rvalue = Value_operation_alloc($3, (struct BaseAST *)t2value, Value_op_ne);
-    if(rvalue == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, (struct BaseAST *)rvalue, Value_op_and);
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_logic_and);
     if(value == NULL)
         yyerror(NULL, "[LogicExp]: memory not enough");
     $$ = (struct BaseAST *)value;
 }
     | LogicExp OR LogicExp {
-    struct Value_Integer *t1value = Value_Integer_alloc(0);
-    if(t1value == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_operation *lvalue = Value_operation_alloc($1, (struct BaseAST *)t1value, Value_op_ne);
-    if(lvalue == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_Integer *t2value = Value_Integer_alloc(0);
-    if(t2value == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_operation *rvalue = Value_operation_alloc($3, (struct BaseAST *)t2value, Value_op_ne);
-    if(rvalue == NULL)
-        yyerror(NULL, "[LogicExp]: memory not enough");
-    struct Value_operation *value = Value_operation_alloc((struct BaseAST *)lvalue, (struct BaseAST *)rvalue, Value_op_or);
+    struct Value_operation *value = Value_operation_alloc($1, $3, Value_op_logic_or);
     if(value == NULL)
         yyerror(NULL, "[LogicExp]: memory not enough");
     $$ = (struct BaseAST *)value;
-};
+}
 
 Number: INT_CONST {
     struct Value_Integer *value = Value_Integer_alloc($1);

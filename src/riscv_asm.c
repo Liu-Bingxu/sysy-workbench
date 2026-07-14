@@ -136,7 +136,8 @@ static void riscv_asm_dump_value(koopa_raw_value_t value, FILE *out_file, uint32
                 printf("[riscv_asm_dump_value]: ret value unkown type error\n");
                 abort();
             }
-            fprintf(out_file,"    addi sp, sp, %d\n", size);
+            if(size != 0)
+                fprintf(out_file,"    addi sp, sp, %d\n", size);
             fprintf(out_file,"    ret\n");
             return;
         case KOOPA_RVT_INTEGER:;
@@ -176,6 +177,14 @@ static void riscv_asm_dump_value(koopa_raw_value_t value, FILE *out_file, uint32
             return;
         case KOOPA_RVT_ALLOC:
             return;
+        case KOOPA_RVT_BRANCH:
+            fprintf(out_file,"    lw t0, %d(sp)\n", get_stack_map(value->kind.data.branch.cond, list));
+            fprintf(out_file,"    bnez t0, .L%s\n", (value->kind.data.branch.true_bb->name + 1));
+            fprintf(out_file,"    j .L%s\n", (value->kind.data.branch.false_bb->name + 1));
+            return;
+        case KOOPA_RVT_JUMP:
+            fprintf(out_file,"    j .L%s\n", (value->kind.data.jump.target->name + 1));
+            return;
         case KOOPA_RVT_ZERO_INIT:
         case KOOPA_RVT_UNDEF:
         case KOOPA_RVT_AGGREGATE:
@@ -184,8 +193,6 @@ static void riscv_asm_dump_value(koopa_raw_value_t value, FILE *out_file, uint32
         case KOOPA_RVT_GLOBAL_ALLOC:
         case KOOPA_RVT_GET_PTR:
         case KOOPA_RVT_GET_ELEM_PTR:
-        case KOOPA_RVT_BRANCH:
-        case KOOPA_RVT_JUMP:
         case KOOPA_RVT_CALL:
         default:
             assert(0);
@@ -204,6 +211,7 @@ static void riscv_asm_dump_bbs(const koopa_raw_slice_t *bbs, FILE *out_file, uin
     assert(bbs->kind == KOOPA_RSIK_BASIC_BLOCK);
     for (uint32_t i = 0; i < bbs->len; i++) {
         koopa_raw_basic_block_t bb = bbs->buffer[i];
+        fprintf(out_file, ".L%s:\n", (bb->name + 1));
         riscv_asm_dump_insts(&bb->insts, out_file, size, list);
     }
 }
@@ -211,7 +219,6 @@ static void riscv_asm_dump_bbs(const koopa_raw_slice_t *bbs, FILE *out_file, uin
 static uint32_t riscv_asm_stack_size(koopa_raw_function_t func, dynamic_list_t *list){
     uint32_t size = 0;
     for (uint32_t i = 0; i < func->bbs.len; i++) {
-        assert( func->bbs.len == 1);
         koopa_raw_basic_block_t bb = func->bbs.buffer[i];
         for (uint32_t y = 0; y < bb->insts.len; y++) {
             koopa_raw_value_t inst = bb->insts.buffer[y];
@@ -220,6 +227,8 @@ static uint32_t riscv_asm_stack_size(koopa_raw_function_t func, dynamic_list_t *
                 case KOOPA_RVT_RETURN:
                 case KOOPA_RVT_INTEGER:
                 case KOOPA_RVT_STORE:
+                case KOOPA_RVT_BRANCH:
+                case KOOPA_RVT_JUMP:
                     continue;
                 case KOOPA_RVT_LOAD:
                 case KOOPA_RVT_ALLOC:
@@ -244,8 +253,6 @@ static uint32_t riscv_asm_stack_size(koopa_raw_function_t func, dynamic_list_t *
                 case KOOPA_RVT_GLOBAL_ALLOC:
                 case KOOPA_RVT_GET_PTR:
                 case KOOPA_RVT_GET_ELEM_PTR:
-                case KOOPA_RVT_BRANCH:
-                case KOOPA_RVT_JUMP:
                 case KOOPA_RVT_CALL:
                 default:
                     assert(0);
@@ -267,9 +274,10 @@ static void riscv_asm_dump_funcs(const koopa_raw_slice_t *funcs, FILE *out_file)
         assert(func->ty->tag == KOOPA_RTT_FUNCTION);
         fprintf(out_file,"    .text\n"
                                         "    .global %s\n"
-                                        "%s:\n"
-                                        "    addi sp, sp, -%d\n", 
-                                        (func->name + 1), (func->name + 1), size);
+                                        "%s:\n",
+                                        (func->name + 1), (func->name + 1));
+        if(size != 0)
+            fprintf(out_file, "    addi sp, sp, -%d\n",  size);
         riscv_asm_dump_bbs(&func->bbs, out_file, size, &list);
         void **objp = NULL;
         dyn_list_for_each(&list, objp){
