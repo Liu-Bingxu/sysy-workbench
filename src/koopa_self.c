@@ -223,116 +223,266 @@ static int Koopa_parser_Stmt_return(struct Stmt *stmt, struct Koopa_Basic_block 
     return 0;
 }
 
+static int Koopa_parser_stmt(struct Stmt *stmt, dynamic_list_t *koopa_block_list, struct Koopa_Basic_block **now_block);
 static int Koopa_parser_block(struct Block *Block, dynamic_list_t *koopa_block_list, struct Koopa_Basic_block **now_block);
 
+static dynamic_list_t while_entry_block_list;
+static dynamic_list_t while_end_block_list;
+
+static int Koopa_parser_while(struct while_block *while_block, dynamic_list_t *koopa_block_list, struct Koopa_Basic_block **now_block){
+    int ret = 0;
+    if((while_block->exp->type == Value_Integer) && (((struct Value_Integer *)while_block->exp)->integer)){
+        uint32_t while_index = get_while_index();
+        while_block->while_index = while_index;
+        struct Koopa_Basic_block *while_loop_block = Koopa_gen_Basic_block("while_loop", while_index, koopa_block_list);
+        if(while_loop_block == NULL){
+            printf("[%s]: Koopa_gen_Basic_block error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&while_entry_block_list, while_loop_block, 1);
+        struct Koopa_Basic_block *while_end_block = Koopa_gen_Basic_block("while_end", while_index, koopa_block_list);
+        if(while_end_block == NULL){
+            printf("[%s]: Koopa_gen_Basic_block error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&while_end_block_list, while_end_block, 1);
+        struct Koopa_Value *while_entry_loop_value = Koopa_gen_jump_value(while_loop_block);
+        if(while_entry_loop_value == NULL){
+            printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&(*now_block)->value_dyn_list, while_entry_loop_value, 1);
+        *now_block = while_loop_block;
+        if(while_block->while_Stmt){
+            ret = Koopa_parser_stmt(while_block->while_Stmt, koopa_block_list, now_block);
+            if(ret < 0){
+                printf("[%s]: Koopa_parser_stmt error\n", __func__);
+                abort();
+            }
+            if(ret == 0){
+                struct Koopa_Value *while_leave_loop_value = Koopa_gen_jump_value(while_end_block);
+                if(while_leave_loop_value == NULL){
+                    printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+                    abort();
+                }
+                dyn_list_push_linear(&(*now_block)->value_dyn_list, while_leave_loop_value, 1);
+            }
+        }else{
+            struct Koopa_Value *while_leave_loop_value = Koopa_gen_jump_value(while_end_block);
+            if(while_leave_loop_value == NULL){
+                printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+                abort();
+            }
+            dyn_list_push_linear(&(*now_block)->value_dyn_list, while_leave_loop_value, 1);
+        }
+        *now_block = while_end_block;
+        return 0;
+    }else if(while_block->exp->type == Value_Integer){
+        return 0;
+    }
+    uint32_t while_index = get_while_index();
+    while_block->while_index = while_index;
+    struct Koopa_Basic_block *while_entry_block = Koopa_gen_Basic_block("while_entry", while_index, koopa_block_list);
+    if(while_entry_block == NULL){
+        printf("[%s]: Koopa_gen_Basic_block error\n", __func__);
+        abort();
+    }
+    dyn_list_push_linear(&while_entry_block_list, while_entry_block, 1);
+    struct Koopa_Basic_block *while_body_block = Koopa_gen_Basic_block("while_body", while_index, koopa_block_list);
+    if(while_body_block == NULL){
+        printf("[%s]: Koopa_gen_Basic_block error\n", __func__);
+        abort();
+    }
+    struct Koopa_Basic_block *while_end_block = Koopa_gen_Basic_block("while_end", while_index, koopa_block_list);
+    if(while_end_block == NULL){
+        printf("[%s]: Koopa_gen_Basic_block error\n", __func__);
+        abort();
+    }
+    dyn_list_push_linear(&while_end_block_list, while_end_block, 1);
+    struct Koopa_Value *while_entry_jump_value = Koopa_gen_jump_value(while_entry_block);
+    if(while_entry_jump_value == NULL){
+        printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+        abort();
+    }
+    dyn_list_push_linear(&(*now_block)->value_dyn_list, while_entry_jump_value, 1);
+    *now_block = while_entry_block;
+    struct Koopa_Value *while_value = Koopa_parser_temp_value(while_block->exp, &while_entry_block->value_dyn_list);
+    assert(while_value->kind != KOOPA_SELF_RVT_INTEGER);
+    struct Koopa_Value *br_value = Koopa_gen_br_value(while_body_block, while_end_block, while_value);
+    if(br_value == NULL){
+        printf("[%s]: Koopa_gen_br_value eror\n", __func__);
+        abort();
+    }
+    dyn_list_push_linear(&(*now_block)->value_dyn_list, br_value, 1);
+    *now_block = while_body_block;
+    if(while_block->while_Stmt != NULL){
+        ret = Koopa_parser_stmt(while_block->while_Stmt, koopa_block_list, now_block);
+        if(ret < 0){
+            printf("[%s]: Koopa_parser_stmt error\n", __func__);
+            abort();
+        }
+        if(ret == 0){
+            struct Koopa_Value *while_body_jump_value = Koopa_gen_jump_value(while_entry_block);
+            if(while_body_jump_value == NULL){
+                printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+                abort();
+            }
+            dyn_list_push_linear(&(*now_block)->value_dyn_list, while_body_jump_value, 1);
+        }
+    }else{
+        struct Koopa_Value *while_body_jump_value = Koopa_gen_jump_value(while_entry_block);
+        if(while_body_jump_value == NULL){
+            printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&(*now_block)->value_dyn_list, while_body_jump_value, 1);
+    }
+    *now_block = while_end_block;
+    return 0;
+}
+
+static int Koopa_parser_if(struct if_block *if_block, dynamic_list_t *koopa_block_list, struct Koopa_Basic_block **now_block){
+    if((if_block->if_Stmt == NULL) && (if_block->else_Stmt == NULL)){
+        if(if_block->exp->type != Value_Integer){
+            struct Koopa_Value *if_value = Koopa_parser_temp_value(if_block->exp, &(*now_block)->value_dyn_list);
+            assert(if_value);
+        }
+        return 0;
+    }
+    if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer) && if_block->if_Stmt){
+        int if_block_ret = Koopa_parser_stmt(if_block->if_Stmt, koopa_block_list, now_block);
+        if(if_block_ret < 0){
+            printf("[%s]: Koopa_parser_stmt error\n", __func__);
+            abort();
+        }
+        return if_block_ret;
+    }else if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer)){
+        return 0;
+    }else if((if_block->exp->type == Value_Integer) && (if_block->else_Stmt)){
+        int if_block_ret = Koopa_parser_stmt(if_block->else_Stmt, koopa_block_list, now_block);
+        if(if_block_ret < 0){
+            printf("[%s]: Koopa_parser_stmt error\n", __func__);
+            abort();
+        }
+        return if_block_ret;
+    }else if(if_block->exp->type == Value_Integer){
+        return 0;
+    }
+    struct Koopa_Basic_block *normal_block = *now_block;
+    struct Koopa_Value *if_value = Koopa_parser_temp_value(if_block->exp, &normal_block->value_dyn_list);
+    assert(if_value->kind != KOOPA_SELF_RVT_INTEGER);
+    uint32_t if_index = get_if_index();
+    struct Koopa_Value *br_value = NULL;
+    struct Koopa_Basic_block *if_then_block = NULL;
+    struct Koopa_Basic_block *if_else_block = NULL;
+    struct Koopa_Basic_block *if_then_final_block = NULL;
+    struct Koopa_Basic_block *if_else_final_block = NULL;
+    struct Koopa_Basic_block *if_end_block = NULL;
+    struct Koopa_Basic_block *now_block_local = NULL;
+    int if_stmt_ret = 0;
+    int else_stmt_ret = 0;
+    if(if_block->if_Stmt != NULL){
+        if_then_block = Koopa_gen_Basic_block("if_then", if_index, koopa_block_list);
+        if(if_then_block == NULL){
+            printf("[Koopa_parser_block]: Koopa_gen_Basic_block error\n");
+            abort();
+        }
+        now_block_local = if_then_block;
+        if_stmt_ret = Koopa_parser_stmt(if_block->if_Stmt, koopa_block_list, &now_block_local);
+        if(if_stmt_ret < 0){
+            printf("[%s]: Koopa_parser_stmt error\n", __func__);
+            abort();
+        }
+        if_then_final_block = now_block_local;
+    }
+    if(if_block->else_Stmt != NULL){
+        if_else_block = Koopa_gen_Basic_block("if_else", if_index, koopa_block_list);
+        if(if_else_block == NULL){
+            printf("[Koopa_parser_block]: Koopa_gen_Basic_block error\n");
+            abort();
+        }
+        now_block_local = if_else_block;
+        else_stmt_ret = Koopa_parser_stmt(if_block->else_Stmt, koopa_block_list, &now_block_local);
+        if(else_stmt_ret < 0){
+            printf("[%s]: Koopa_parser_stmt error\n", __func__);
+            abort();
+        }
+        if_else_final_block = now_block_local;
+    }
+    if_end_block = Koopa_gen_Basic_block("if_end", if_index, koopa_block_list);
+    if(if_end_block == NULL){
+        printf("[%s]: Koopa_gen_Basic_block error\n", __func__);
+        abort();
+    }
+    if((if_block->if_Stmt != NULL) && (if_stmt_ret == 0)){
+        struct Koopa_Value *if_then_jump_value = Koopa_gen_jump_value(if_end_block);
+        if(if_then_jump_value == NULL){
+            printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&if_then_final_block->value_dyn_list, if_then_jump_value, 1);
+    }
+    if((if_block->else_Stmt != NULL) && (else_stmt_ret == 0)){
+        struct Koopa_Value *if_else_jump_value = Koopa_gen_jump_value(if_end_block);
+        if(if_else_jump_value == NULL){
+            printf("[%s]: Koopa_gen_jump_value error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&if_else_final_block->value_dyn_list, if_else_jump_value, 1);
+    }
+    if((if_block->if_Stmt != NULL) && (if_block->else_Stmt != NULL))
+        br_value = Koopa_gen_br_value(if_then_block, if_else_block, if_value);
+    else if(if_block->if_Stmt != NULL)
+        br_value = Koopa_gen_br_value(if_then_block, if_end_block, if_value);
+    else
+        br_value = Koopa_gen_br_value(if_end_block, if_else_block, if_value);
+    if(br_value == NULL){
+        printf("[%s]: Koopa_gen_br_value eror\n", __func__);
+        abort();
+    }
+    dyn_list_push_linear(&normal_block->value_dyn_list, br_value, 1);
+    *now_block = if_end_block;
+    return 0;
+}
+
 static int Koopa_parser_stmt(struct Stmt *stmt, dynamic_list_t *koopa_block_list, struct Koopa_Basic_block **now_block){
+    struct Break *Break = (struct Break *)stmt;
     struct Variable *Variable = (struct Variable *)stmt;
     struct if_block *if_block = (struct if_block *)stmt;
     struct sub_block *sub_block = (struct sub_block *)stmt;
+    struct while_block *while_block = (struct while_block *)stmt;
     int ret = 0;
     switch (stmt->Statement_type) {
-        case Statement_if_block:;
-            if((if_block->if_Stmt == NULL) && (if_block->else_Stmt == NULL)){
-                if(if_block->exp->type != Value_Integer){
-                    struct Koopa_Value *if_value = Koopa_parser_temp_value(if_block->exp, &(*now_block)->value_dyn_list);
-                    assert(if_value);
-                }
-                break;
-            }
-            if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer) && if_block->if_Stmt){
-                int if_block_ret = Koopa_parser_stmt(if_block->if_Stmt, koopa_block_list, now_block);
-                if(if_block_ret < 0){
-                    printf("[%s]: Koopa_parser_stmt error\n", __func__);
-                    abort();
-                }
-                return if_block_ret;
-            }else if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer)){
-                break;
-            }else if((if_block->exp->type == Value_Integer) && (if_block->else_Stmt)){
-                int if_block_ret = Koopa_parser_stmt(if_block->else_Stmt, koopa_block_list, now_block);
-                if(if_block_ret < 0){
-                    printf("[%s]: Koopa_parser_stmt error\n", __func__);
-                    abort();
-                }
-                return if_block_ret;
-            }else if(if_block->exp->type == Value_Integer){
-                break;
-            }
-            struct Koopa_Basic_block *normal_block = *now_block;
-            struct Koopa_Value *if_value = Koopa_parser_temp_value(if_block->exp, &normal_block->value_dyn_list);
-            assert(if_value->kind != KOOPA_SELF_RVT_INTEGER);
-            uint32_t if_index = get_if_index();
-            struct Koopa_Value *br_value = NULL;
-            struct Koopa_Basic_block *if_then_block = NULL;
-            struct Koopa_Basic_block *if_else_block = NULL;
-            struct Koopa_Basic_block *if_then_final_block = NULL;
-            struct Koopa_Basic_block *if_else_final_block = NULL;
-            struct Koopa_Basic_block *if_end_block = NULL;
-            struct Koopa_Basic_block *now_block_local = NULL;
-            int if_stmt_ret = 0;
-            int else_stmt_ret = 0;
-            if(if_block->if_Stmt != NULL){
-                if_then_block = Koopa_gen_Basic_block("if_then", if_index, koopa_block_list);
-                if(if_then_block == NULL){
-                    printf("[Koopa_parser_block]: Koopa_gen_Basic_block error\n");
-                    abort();
-                }
-                now_block_local = if_then_block;
-                if_stmt_ret = Koopa_parser_stmt(if_block->if_Stmt, koopa_block_list, &now_block_local);
-                if(if_stmt_ret < 0){
-                    printf("[%s]: Koopa_parser_stmt error\n", __func__);
-                    abort();
-                }
-                if_then_final_block = now_block_local;
-            }
-            if(if_block->else_Stmt != NULL){
-                if_else_block = Koopa_gen_Basic_block("if_else", if_index, koopa_block_list);
-                if(if_else_block == NULL){
-                    printf("[Koopa_parser_block]: Koopa_gen_Basic_block error\n");
-                    abort();
-                }
-                now_block_local = if_else_block;
-                else_stmt_ret = Koopa_parser_stmt(if_block->else_Stmt, koopa_block_list, &now_block_local);
-                if(else_stmt_ret < 0){
-                    printf("[%s]: Koopa_parser_stmt error\n", __func__);
-                    abort();
-                }
-                if_else_final_block = now_block_local;
-            }
-            if_end_block = Koopa_gen_Basic_block("if_end", if_index, koopa_block_list);
-            if(if_end_block == NULL){
-                printf("[%s]: Koopa_gen_Basic_block error\n", __func__);
-                abort();
-            }
-            if((if_block->if_Stmt != NULL) && (if_stmt_ret == 0)){
-                struct Koopa_Value *if_then_jump_value = Koopa_gen_jump_value(if_end_block);
-                if(if_then_jump_value == NULL){
-                    printf("[%s]: Koopa_gen_jump_value error\n", __func__);
-                    abort();
-                }
-                dyn_list_push_linear(&if_then_final_block->value_dyn_list, if_then_jump_value, 1);
-            }
-            if((if_block->else_Stmt != NULL) && (else_stmt_ret == 0)){
-                struct Koopa_Value *if_else_jump_value = Koopa_gen_jump_value(if_end_block);
-                if(if_else_jump_value == NULL){
-                    printf("[%s]: Koopa_gen_jump_value error\n", __func__);
-                    abort();
-                }
-                dyn_list_push_linear(&if_else_final_block->value_dyn_list, if_else_jump_value, 1);
-            }
-            if((if_block->if_Stmt != NULL) && (if_block->else_Stmt != NULL))
-                br_value = Koopa_gen_br_value(if_then_block, if_else_block, if_value);
-            else if(if_block->if_Stmt != NULL)
-                br_value = Koopa_gen_br_value(if_then_block, if_end_block, if_value);
+        case Statement_break:;
+        case Statement_continue:;
+            struct Koopa_Basic_block *while_basic_block = NULL;
+            assert(Break->while_block);
+            if(stmt->Statement_type == Statement_break)
+                while_basic_block = dyn_list_get_value(&while_end_block_list, Break->while_block->while_index);
             else
-                br_value = Koopa_gen_br_value(if_end_block, if_else_block, if_value);
-            if(br_value == NULL){
-                printf("[%s]: Koopa_gen_br_value eror\n", __func__);
+                while_basic_block = dyn_list_get_value(&while_entry_block_list, Break->while_block->while_index);
+            assert(while_basic_block);
+            struct Koopa_Value *break_continue_jump_value = Koopa_gen_jump_value(while_basic_block);
+            if(break_continue_jump_value == NULL){
+                printf("[%s]: Koopa_gen_jump_value error\n", __func__);
                 abort();
             }
-            dyn_list_push_linear(&normal_block->value_dyn_list, br_value, 1);
-            *now_block = if_end_block;
-            break;
+            dyn_list_push_linear(&(*now_block)->value_dyn_list, break_continue_jump_value, 1);
+            return 1;
+        case Statement_while_block:;
+            ret = Koopa_parser_while(while_block, koopa_block_list, now_block);
+            if(ret < 0){
+                printf("[%s]: Koopa_parser_while error\n", __func__);
+                abort();
+            }
+            return ret;
+        case Statement_if_block:;
+            ret = Koopa_parser_if(if_block, koopa_block_list, now_block);
+            if(ret < 0){
+                printf("[%s]: Koopa_parser_if error\n", __func__);
+                abort();
+            }
+            return ret;
         case Statement_sub_block:;
             ret = symbol_list_append_sub_block();
             if(ret != 0){
@@ -437,6 +587,8 @@ static int Koopa_parser_func_def_list(dynamic_list_t *funcdef_list, dynamic_list
 
 int Koopa_self_Program_parser(struct CompUnitAST *ast, struct Koopa_Program **Programp){
     symbol_list_init();
+    dyn_list_init(&while_entry_block_list);
+    dyn_list_init(&while_end_block_list);
     struct Koopa_Program *Program = malloc(sizeof(struct Koopa_Program));
     if(Programp == NULL)
         return -1;
@@ -449,6 +601,8 @@ int Koopa_self_Program_parser(struct CompUnitAST *ast, struct Koopa_Program **Pr
     if(ret != 0)
         return -1;
     *Programp = Program;
+    dyn_list_del(&while_entry_block_list);
+    dyn_list_del(&while_end_block_list);
     symbol_list_del();
     return 0;
 }

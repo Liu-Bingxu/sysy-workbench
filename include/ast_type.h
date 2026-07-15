@@ -13,8 +13,11 @@ typedef enum Statement_type_enum{
     Statement_exp,
     Statement_return,
     Statement_assign,
+    Statement_break,
+    Statement_continue,
     Statement_if_block,
     Statement_sub_block,
+    Statement_while_block,
     Statement_Variable,
 }Statement_type_enum_t;
 
@@ -90,6 +93,12 @@ struct Value_operation{
     struct Value           *right;
 };
 
+struct Break{
+    struct BaseAST          base;
+    Statement_type_enum_t   Statement_type;
+    struct while_block      *while_block;
+};
+
 struct Stmt{
     struct BaseAST          base;
     Statement_type_enum_t   Statement_type;
@@ -108,6 +117,14 @@ struct if_block{
     struct Value           *exp;
     struct Stmt            *if_Stmt;
     struct Stmt            *else_Stmt;
+};
+
+struct while_block{
+    struct BaseAST          base;
+    Statement_type_enum_t   Statement_type;
+    struct Value           *exp;
+    struct Stmt            *while_Stmt;
+    uint32_t                while_index;
 };
 
 struct assign{
@@ -156,6 +173,10 @@ struct assign *assign_alloc(struct BaseAST *lvalue, struct BaseAST *exp);
 struct if_block *if_block_alloc(struct BaseAST *exp, struct BaseAST *if_Stmt);
 struct if_block *if_else_block_alloc(struct BaseAST *exp, struct BaseAST *if_Stmt, struct BaseAST *else_Stmt);
 struct sub_block *sub_block_alloc(struct BaseAST *sub_block);
+struct while_block *while_block_alloc(struct BaseAST *exp, struct BaseAST *while_Stmt);
+
+struct Break *Break_alloc(void);
+struct Break *continue_alloc(void);
 
 struct Block *Block_alloc(void);
 int           Block_append_Decl(struct BaseAST *self, dynamic_list_t *decl_list);

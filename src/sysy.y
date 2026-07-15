@@ -48,7 +48,7 @@ void yyerror(struct BaseAST **ast, const char *s);
 
 // lexer 返回的所有 token 种类的声明
 // 注意 IDENT 和 INT_CONST 会返回 token 的值, 分别对应 str_val 和 int_val
-%token  RETURN CONST IF ELSE GE LE EQ NE AND OR
+%token  RETURN CONST IF ELSE WHILE BREAK CONTINUE GE LE EQ NE AND OR
 %token <str_val> INT
 %token <str_val> IDENT
 %token <int_val> INT_CONST
@@ -69,6 +69,7 @@ void yyerror(struct BaseAST **ast, const char *s);
 %type <list_val> Decl ConstDecl VarDecl // lv4：变量和常量
 %type <ast_val> sub_block // lv5：子语句块
 %type <ast_val> if_else_block // lv6：if语句块
+%type <ast_val> while_block // lv7：while语句块
 
 %%
 
@@ -222,6 +223,21 @@ Stmt: LVal '=' Exp ';' {
     | if_else_block {
     $$ = $1;
 }
+    | while_block {
+    $$ = $1;
+}
+    | BREAK ';' {
+    struct Break *Break_stmt = Break_alloc();
+    if(Break_stmt == NULL)
+        yyerror(NULL, "[Stmt]: memory not enough");
+    $$ = (struct BaseAST *)Break_stmt;
+} 
+    | CONTINUE ';' {
+    struct Break *continue_stmt = continue_alloc();
+    if(continue_stmt == NULL)
+        yyerror(NULL, "[Stmt]: memory not enough");
+    $$ = (struct BaseAST *)continue_stmt;
+} 
     | Exp ';' {
     struct Stmt *stmt = Stmt_exp_alloc($1);
     if(stmt == NULL)
@@ -253,6 +269,13 @@ if_else_block: IF '(' Exp ')' Stmt ELSE Stmt {
     if(if_block == NULL)
         yyerror(NULL, "[if_block]: memory not enough");
     $$ = (struct BaseAST *)if_block;
+}
+
+while_block: WHILE '(' Exp ')' Stmt {
+    struct while_block *while_block = while_block_alloc($3, $5);
+    if(while_block == NULL)
+        yyerror(NULL, "[while_block]: memory not enough");
+    $$ = (struct BaseAST *)while_block;
 }
 
 Exp: LogicExp   { $$ = $1; };

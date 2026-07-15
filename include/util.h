@@ -48,6 +48,8 @@ const char *get_temp_name(void);
 
 uint32_t get_if_index(void);
 
+uint32_t get_while_index(void);
+
 uint32_t get_and_index(void);
 
 uint32_t get_or_index(void);

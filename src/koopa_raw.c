@@ -790,157 +790,352 @@ static koopa_error_code_t koopa_generate_inst_from_Stmt(struct Stmt *stmt, koopa
     return KOOPA_EC_SUCCESS;
 }
 
+static koopa_error_code_t koopa_generate_stmt(struct Stmt *stmt, koopa_raw_slice_t *bbs, koopa_raw_basic_block_data_t **basic_block, uint8_t *have_ret);
 static koopa_error_code_t koopa_generate_block(struct Block *block, koopa_raw_slice_t *bbs, koopa_raw_basic_block_data_t **basic_block, uint8_t *have_ret);
 
-static koopa_error_code_t koopa_generate_stmt(struct Stmt *stmt, koopa_raw_slice_t *bbs, koopa_raw_basic_block_data_t **basic_block, uint8_t *have_ret){
+static dynamic_list_t while_entry_block_list;
+static dynamic_list_t while_end_block_list;
+
+static koopa_error_code_t koopa_generate_while(struct while_block *while_block, koopa_raw_slice_t *bbs, koopa_raw_basic_block_data_t **basic_block){
+    uint8_t ret = 0;
     koopa_error_code_t code = KOOPA_EC_SUCCESS;
-    struct Variable *Variable = (struct Variable *)stmt;
-    struct if_block *if_block = (struct if_block *)stmt;
-    struct sub_block *sub_block = (struct sub_block *)stmt;
-    switch (stmt->Statement_type) {
-        case Statement_if_block:;
-            if((if_block->if_Stmt == NULL) && (if_block->else_Stmt == NULL)){
-                if(if_block->exp->type != Value_Integer){
-                    koopa_raw_value_t cond = koopa_generate_value_for_exp(if_block->exp, bbs, basic_block);
-                    if(cond == NULL){
-                        printf("[%s] generate value_for_exp error\n", __func__);
-                        abort();
-                    }
-                }
-                break;
+    if((while_block->exp->type == Value_Integer) && (((struct Value_Integer *)while_block->exp)->integer)){
+        uint32_t while_index = get_while_index();
+        while_block->while_index = while_index;
+        dynamic_list_t param_list;
+        dyn_list_init(&param_list);
+        koopa_raw_basic_block_t while_loop_block = koopa_generate_basic_block(&param_list, bbs, "while_loop", while_index);
+        if(while_loop_block == NULL){
+            printf("[%s] koopa_generate_basic_block error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&while_entry_block_list, (void *)while_loop_block, 1);
+        koopa_raw_basic_block_t while_end_block = koopa_generate_basic_block(&param_list, bbs, "while_end", while_index);
+        if(while_end_block == NULL){
+            printf("[%s] koopa_generate_basic_block error\n", __func__);
+            abort();
+        }
+        dyn_list_push_linear(&while_end_block_list, (void *)while_end_block, 1);
+        koopa_raw_value_t break_continue_jump_value = koopa_generate_jump_value(while_loop_block, &param_list);
+        if(break_continue_jump_value == NULL){
+            printf("[%s]: koopa_generate_jump_value error\n", __func__);
+            abort();
+        }
+        code = slice_insert((koopa_raw_slice_t *)&(*basic_block)->insts, break_continue_jump_value);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+        *basic_block = (koopa_raw_basic_block_data_t *)while_loop_block;
+        if(while_block->while_Stmt){
+            code = koopa_generate_stmt(while_block->while_Stmt, bbs, basic_block, &ret);
+            if(code != KOOPA_EC_SUCCESS){
+                printf("[%s] generate while loop stmt error: %s\n", __func__, koopa_error_code_str(code));
+                abort();
             }
-            if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer) && if_block->if_Stmt){
-                code = koopa_generate_stmt(if_block->if_Stmt, bbs, basic_block, have_ret);
-                if(code != KOOPA_EC_SUCCESS){
-                    printf("[%s] generate if stmt error: %s\n", __func__, koopa_error_code_str(code));
+            if(ret == 0){
+                koopa_raw_value_t while_leave_loop_value = koopa_generate_jump_value(while_end_block, &param_list);
+                if(while_leave_loop_value == NULL){
+                    printf("[%s]: koopa_generate_jump_value error\n", __func__);
                     abort();
                 }
-                break;
-            }else if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer)){
-                break;
-            }else if((if_block->exp->type == Value_Integer) && (if_block->else_Stmt)){
-                code = koopa_generate_stmt(if_block->else_Stmt, bbs, basic_block, have_ret);
+                code = slice_insert((koopa_raw_slice_t *)&(*basic_block)->insts, while_leave_loop_value);
                 if(code != KOOPA_EC_SUCCESS){
-                    printf("[%s] generate else stmt error: %s\n", __func__, koopa_error_code_str(code));
+                    printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
                     abort();
                 }
-                break;
-            }else if(if_block->exp->type == Value_Integer){
-                break;
             }
+        }else{
+            koopa_raw_value_t while_leave_loop_value = koopa_generate_jump_value(while_end_block, &param_list);
+            if(while_leave_loop_value == NULL){
+                printf("[%s]: koopa_generate_jump_value error\n", __func__);
+                abort();
+            }
+            code = slice_insert((koopa_raw_slice_t *)&(*basic_block)->insts, while_leave_loop_value);
+            if(code != KOOPA_EC_SUCCESS){
+                printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
+                abort();
+            }
+        }
+        *basic_block = (koopa_raw_basic_block_data_t *)while_end_block;
+        return 0;
+    }else if(while_block->exp->type == Value_Integer){
+        return 0;
+    }
+    uint32_t while_index = get_while_index();
+    while_block->while_index = while_index;
+    dynamic_list_t param_list;
+    dyn_list_init(&param_list);
+    koopa_raw_basic_block_t while_entry_block = koopa_generate_basic_block(&param_list, bbs, "while_entry", while_index);
+    if(while_entry_block == NULL){
+        printf("[%s] koopa_generate_basic_block error\n", __func__);
+        abort();
+    }
+    dyn_list_push_linear(&while_entry_block_list, (void *)while_entry_block, 1);
+    koopa_raw_basic_block_t while_body_block = koopa_generate_basic_block(&param_list, bbs, "while_body", while_index);
+    if(while_body_block == NULL){
+        printf("[%s] koopa_generate_basic_block error\n", __func__);
+        abort();
+    }
+    koopa_raw_basic_block_t while_end_block = koopa_generate_basic_block(&param_list, bbs, "while_end", while_index);
+    if(while_end_block == NULL){
+        printf("[%s] koopa_generate_basic_block error\n", __func__);
+        abort();
+    }
+    dyn_list_push_linear(&while_end_block_list, (void *)while_end_block, 1);
+    koopa_raw_value_t while_entry_jump_value = koopa_generate_jump_value(while_entry_block, &param_list);
+    if(while_entry_jump_value == NULL){
+        printf("[%s]: koopa_generate_jump_value error\n", __func__);
+        abort();
+    }
+    code = slice_insert((koopa_raw_slice_t *)&(*basic_block)->insts, while_entry_jump_value);
+    if(code != KOOPA_EC_SUCCESS){
+        printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
+        abort();
+    }
+    *basic_block = (koopa_raw_basic_block_data_t *)while_entry_block;
+    koopa_raw_value_t while_value = koopa_generate_value_for_exp(while_block->exp, bbs, basic_block);
+    if(while_value == NULL){
+        printf("[%s] generate value_for_exp error\n", __func__);
+        abort();
+    }
+    assert(while_value->kind.tag != KOOPA_RVT_INTEGER);
+    koopa_raw_value_t br_value = koopa_generate_branch_value(while_value, while_body_block, while_end_block, &param_list, &param_list);
+    if(br_value == NULL){
+        printf("[%s]: Koopa_gen_br_value eror\n", __func__);
+        abort();
+    }
+    code = slice_insert(&(*basic_block)->insts, br_value);
+    if(code != KOOPA_EC_SUCCESS){
+        printf("[%s] insert br inst error: %s\n", __func__, koopa_error_code_str(code));
+        abort();
+    }
+    *basic_block = (koopa_raw_basic_block_data_t *)while_body_block;
+    if(while_block->while_Stmt != NULL){
+        code = koopa_generate_stmt(while_block->while_Stmt, bbs, basic_block, &ret);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] generate while loop stmt error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+        if(ret == 0){
+            koopa_raw_value_t while_body_jump_value = koopa_generate_jump_value(while_entry_block, &param_list);
+            if(while_body_jump_value == NULL){
+                printf("[%s]: koopa_generate_jump_value error\n", __func__);
+                abort();
+            }
+            code = slice_insert((koopa_raw_slice_t *)&(*basic_block)->insts, while_body_jump_value);
+            if(code != KOOPA_EC_SUCCESS){
+                printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
+                abort();
+            }
+        }
+    }else{
+        koopa_raw_value_t while_body_jump_value = koopa_generate_jump_value(while_entry_block, &param_list);
+        if(while_body_jump_value == NULL){
+            printf("[%s]: koopa_generate_jump_value error\n", __func__);
+            abort();
+        }
+        code = slice_insert((koopa_raw_slice_t *)&(*basic_block)->insts, while_body_jump_value);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+    }
+    *basic_block = (koopa_raw_basic_block_data_t *)while_end_block;
+    return 0;
+}
+
+static koopa_error_code_t koopa_generate_if(struct if_block *if_block, koopa_raw_slice_t *bbs, koopa_raw_basic_block_data_t **basic_block, uint8_t *have_ret){
+    koopa_error_code_t code = KOOPA_EC_SUCCESS;
+    if((if_block->if_Stmt == NULL) && (if_block->else_Stmt == NULL)){
+        if(if_block->exp->type != Value_Integer){
             koopa_raw_value_t cond = koopa_generate_value_for_exp(if_block->exp, bbs, basic_block);
             if(cond == NULL){
                 printf("[%s] generate value_for_exp error\n", __func__);
                 abort();
             }
-            assert(cond->kind.tag != KOOPA_RVT_INTEGER);
-            koopa_raw_basic_block_data_t *normal_block = *basic_block;
-            uint32_t if_index = get_if_index();
-            koopa_raw_value_t br_value = NULL;
-            koopa_raw_basic_block_t if_then_block = NULL;
-            koopa_raw_basic_block_t if_else_block = NULL;
-            koopa_raw_basic_block_t if_then_final_block = NULL;
-            koopa_raw_basic_block_t if_else_final_block = NULL;
-            koopa_raw_basic_block_t if_end_block = NULL;
-            koopa_raw_basic_block_t now_block_local = NULL;
-            uint8_t if_stmt_ret = 0;
-            uint8_t else_stmt_ret = 0;
-            if(if_block->if_Stmt != NULL){
-                // TODO 现在基本块没有参数
-                dynamic_list_t param_list;
-                dyn_list_init(&param_list);
-                if_then_block = koopa_generate_basic_block(&param_list, bbs, "if_then", if_index);
-                if(if_then_block == NULL){
-                    printf("[%s] koopa_generate_basic_block error\n", __func__);
-                    abort();
-                }
-                now_block_local = if_then_block;
-                code = koopa_generate_stmt(if_block->if_Stmt, bbs, (koopa_raw_basic_block_data_t **)&now_block_local, &if_stmt_ret);
-                if(code != KOOPA_EC_SUCCESS){
-                    printf("[%s] generate if stmt error: %s\n", __func__, koopa_error_code_str(code));
-                    abort();
-                }
-                if_then_final_block = now_block_local;
-            }
-            if(if_block->else_Stmt != NULL){
-                // TODO 现在基本块没有参数
-                dynamic_list_t param_list;
-                dyn_list_init(&param_list);
-                if_else_block = koopa_generate_basic_block(&param_list, bbs, "if_else", if_index);
-                if(if_else_block == NULL){
-                    printf("[%s] koopa_generate_basic_block error\n", __func__);
-                    abort();
-                }
-                now_block_local = if_else_block;
-                code = koopa_generate_stmt(if_block->else_Stmt, bbs, (koopa_raw_basic_block_data_t **)&now_block_local, &else_stmt_ret);
-                if(code != KOOPA_EC_SUCCESS){
-                    printf("[%s] generate else stmt error: %s\n", __func__, koopa_error_code_str(code));
-                    abort();
-                }
-                if_else_final_block = now_block_local;
-            }
-            // TODO 现在基本块没有参数
+        }
+        return KOOPA_EC_SUCCESS;
+    }
+    if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer) && if_block->if_Stmt){
+        code = koopa_generate_stmt(if_block->if_Stmt, bbs, basic_block, have_ret);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] generate if stmt error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+        return KOOPA_EC_SUCCESS;
+    }else if((if_block->exp->type == Value_Integer) && (((struct Value_Integer *)if_block->exp)->integer)){
+        return KOOPA_EC_SUCCESS;
+    }else if((if_block->exp->type == Value_Integer) && (if_block->else_Stmt)){
+        code = koopa_generate_stmt(if_block->else_Stmt, bbs, basic_block, have_ret);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] generate else stmt error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+        return KOOPA_EC_SUCCESS;
+    }else if(if_block->exp->type == Value_Integer){
+        return KOOPA_EC_SUCCESS;
+    }
+    koopa_raw_value_t cond = koopa_generate_value_for_exp(if_block->exp, bbs, basic_block);
+    if(cond == NULL){
+        printf("[%s] generate value_for_exp error\n", __func__);
+        abort();
+    }
+    assert(cond->kind.tag != KOOPA_RVT_INTEGER);
+    koopa_raw_basic_block_data_t *normal_block = *basic_block;
+    uint32_t if_index = get_if_index();
+    koopa_raw_value_t br_value = NULL;
+    koopa_raw_basic_block_t if_then_block = NULL;
+    koopa_raw_basic_block_t if_else_block = NULL;
+    koopa_raw_basic_block_t if_then_final_block = NULL;
+    koopa_raw_basic_block_t if_else_final_block = NULL;
+    koopa_raw_basic_block_t if_end_block = NULL;
+    koopa_raw_basic_block_t now_block_local = NULL;
+    uint8_t if_stmt_ret = 0;
+    uint8_t else_stmt_ret = 0;
+    if(if_block->if_Stmt != NULL){
+        // TODO 现在基本块没有参数
+        dynamic_list_t param_list;
+        dyn_list_init(&param_list);
+        if_then_block = koopa_generate_basic_block(&param_list, bbs, "if_then", if_index);
+        if(if_then_block == NULL){
+            printf("[%s] koopa_generate_basic_block error\n", __func__);
+            abort();
+        }
+        now_block_local = if_then_block;
+        code = koopa_generate_stmt(if_block->if_Stmt, bbs, (koopa_raw_basic_block_data_t **)&now_block_local, &if_stmt_ret);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] generate if stmt error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+        if_then_final_block = now_block_local;
+    }
+    if(if_block->else_Stmt != NULL){
+        // TODO 现在基本块没有参数
+        dynamic_list_t param_list;
+        dyn_list_init(&param_list);
+        if_else_block = koopa_generate_basic_block(&param_list, bbs, "if_else", if_index);
+        if(if_else_block == NULL){
+            printf("[%s] koopa_generate_basic_block error\n", __func__);
+            abort();
+        }
+        now_block_local = if_else_block;
+        code = koopa_generate_stmt(if_block->else_Stmt, bbs, (koopa_raw_basic_block_data_t **)&now_block_local, &else_stmt_ret);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] generate else stmt error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+        if_else_final_block = now_block_local;
+    }
+    // TODO 现在基本块没有参数
+    dynamic_list_t param_list;
+    dyn_list_init(&param_list);
+    if_end_block = koopa_generate_basic_block(&param_list, bbs, "if_end", if_index);
+    if(if_end_block == NULL){
+        printf("[%s] koopa_generate_basic_block error\n", __func__);
+        abort();
+    }
+    if((if_block->if_Stmt != NULL) && (if_stmt_ret == 0)){
+        // TODO 现在没有参数
+        dynamic_list_t if_Stmt_param_list;
+        dyn_list_init(&if_Stmt_param_list);
+        koopa_raw_value_t if_then_jump_value = koopa_generate_jump_value(if_end_block, &if_Stmt_param_list);
+        if(if_then_jump_value == NULL){
+            printf("[%s] generate koopa_generate_jump_value error\n", __func__);
+            abort();
+        }
+        code = slice_insert((koopa_raw_slice_t *)&if_then_final_block->insts, if_then_jump_value);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+    }
+    if((if_block->else_Stmt != NULL) && (else_stmt_ret == 0)){
+        // TODO 现在没有参数
+        dynamic_list_t else_Stmt_param_list;
+        dyn_list_init(&else_Stmt_param_list);
+        koopa_raw_value_t if_else_jump_value = koopa_generate_jump_value(if_end_block, &else_Stmt_param_list);
+        if(if_else_jump_value == NULL){
+            printf("[%s] generate koopa_generate_jump_value error\n", __func__);
+            abort();
+        }
+        code = slice_insert((koopa_raw_slice_t *)&if_else_final_block->insts, if_else_jump_value);
+        if(code != KOOPA_EC_SUCCESS){
+            printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
+            abort();
+        }
+    }
+    // TODO 现在没有参数
+    dynamic_list_t true_bb_param_list;
+    dyn_list_init(&true_bb_param_list);
+    dynamic_list_t false_bb_param_list;
+    dyn_list_init(&false_bb_param_list);
+    if((if_block->if_Stmt != NULL) && (if_block->else_Stmt != NULL)){
+        br_value = koopa_generate_branch_value(cond, if_then_block, if_else_block, &true_bb_param_list, &false_bb_param_list);
+    }
+    else if(if_block->if_Stmt != NULL){
+        br_value = koopa_generate_branch_value(cond, if_then_block, if_end_block, &true_bb_param_list, &false_bb_param_list);
+    }
+    else{
+        br_value = koopa_generate_branch_value(cond, if_end_block, if_else_block, &true_bb_param_list, &false_bb_param_list);
+    }
+    if(br_value == NULL){
+        printf("[%s]: Koopa_gen_br_value eror\n", __func__);
+        abort();
+    }
+    code = slice_insert(&normal_block->insts, br_value);
+    if(code != KOOPA_EC_SUCCESS){
+        printf("[%s] insert br inst error: %s\n", __func__, koopa_error_code_str(code));
+        abort();
+    }
+    *basic_block = (koopa_raw_basic_block_data_t *)if_end_block;
+    return KOOPA_EC_SUCCESS;
+}
+
+static koopa_error_code_t koopa_generate_stmt(struct Stmt *stmt, koopa_raw_slice_t *bbs, koopa_raw_basic_block_data_t **basic_block, uint8_t *have_ret){
+    koopa_error_code_t code = KOOPA_EC_SUCCESS;
+    struct Break *Break = (struct Break *)stmt;
+    struct Variable *Variable = (struct Variable *)stmt;
+    struct if_block *if_block = (struct if_block *)stmt;
+    struct sub_block *sub_block = (struct sub_block *)stmt;
+    struct while_block *while_block = (struct while_block *)stmt;
+    switch (stmt->Statement_type) {
+        case Statement_break:;
+        case Statement_continue:;
+            koopa_raw_basic_block_t while_basic_block = NULL;
+            assert(Break->while_block);
+            if(stmt->Statement_type == Statement_break)
+                while_basic_block = dyn_list_get_value(&while_end_block_list, Break->while_block->while_index);
+            else
+                while_basic_block = dyn_list_get_value(&while_entry_block_list, Break->while_block->while_index);
+            assert(while_basic_block);
             dynamic_list_t param_list;
             dyn_list_init(&param_list);
-            if_end_block = koopa_generate_basic_block(&param_list, bbs, "if_end", if_index);
-            if(if_end_block == NULL){
-                printf("[%s] koopa_generate_basic_block error\n", __func__);
+            koopa_raw_value_t break_continue_jump_value = koopa_generate_jump_value(while_basic_block, &param_list);
+            if(break_continue_jump_value == NULL){
+                printf("[%s]: koopa_generate_jump_value error\n", __func__);
                 abort();
             }
-            if((if_block->if_Stmt != NULL) && (if_stmt_ret == 0)){
-                // TODO 现在没有参数
-                dynamic_list_t if_Stmt_param_list;
-                dyn_list_init(&if_Stmt_param_list);
-                koopa_raw_value_t if_then_jump_value = koopa_generate_jump_value(if_end_block, &if_Stmt_param_list);
-                if(if_then_jump_value == NULL){
-                    printf("[%s] generate koopa_generate_jump_value error\n", __func__);
-                    abort();
-                }
-                code = slice_insert((koopa_raw_slice_t *)&if_then_final_block->insts, if_then_jump_value);
-                if(code != KOOPA_EC_SUCCESS){
-                    printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
-                    abort();
-                }
-            }
-            if((if_block->else_Stmt != NULL) && (else_stmt_ret == 0)){
-                // TODO 现在没有参数
-                dynamic_list_t else_Stmt_param_list;
-                dyn_list_init(&else_Stmt_param_list);
-                koopa_raw_value_t if_else_jump_value = koopa_generate_jump_value(if_end_block, &else_Stmt_param_list);
-                if(if_else_jump_value == NULL){
-                    printf("[%s] generate koopa_generate_jump_value error\n", __func__);
-                    abort();
-                }
-                code = slice_insert((koopa_raw_slice_t *)&if_else_final_block->insts, if_else_jump_value);
-                if(code != KOOPA_EC_SUCCESS){
-                    printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
-                    abort();
-                }
-            }
-            // TODO 现在没有参数
-            dynamic_list_t true_bb_param_list;
-            dyn_list_init(&true_bb_param_list);
-            dynamic_list_t false_bb_param_list;
-            dyn_list_init(&false_bb_param_list);
-            if((if_block->if_Stmt != NULL) && (if_block->else_Stmt != NULL)){
-                br_value = koopa_generate_branch_value(cond, if_then_block, if_else_block, &true_bb_param_list, &false_bb_param_list);
-            }
-            else if(if_block->if_Stmt != NULL){
-                br_value = koopa_generate_branch_value(cond, if_then_block, if_end_block, &true_bb_param_list, &false_bb_param_list);
-            }
-            else{
-                br_value = koopa_generate_branch_value(cond, if_end_block, if_else_block, &true_bb_param_list, &false_bb_param_list);
-            }
-            if(br_value == NULL){
-                printf("[%s]: Koopa_gen_br_value eror\n", __func__);
-                abort();
-            }
-            code = slice_insert(&normal_block->insts, br_value);
+            code = slice_insert((koopa_raw_slice_t *)&(*basic_block)->insts, break_continue_jump_value);
             if(code != KOOPA_EC_SUCCESS){
-                printf("[%s] insert br inst error: %s\n", __func__, koopa_error_code_str(code));
+                printf("[%s] insert jump inst error: %s\n", __func__, koopa_error_code_str(code));
                 abort();
             }
-            *basic_block = (koopa_raw_basic_block_data_t *)if_end_block;
+            *have_ret = 1;
+            break;
+        case Statement_while_block:;
+            code = koopa_generate_while(while_block, bbs, basic_block);
+            if(code != KOOPA_EC_SUCCESS){
+                printf("[%s]: koopa_generate_while error: %s\n", __func__, koopa_error_code_str(code));
+                abort();
+            }
+            break;
+        case Statement_if_block:;
+            code = koopa_generate_if(if_block, bbs, basic_block, have_ret);
+            if(code != KOOPA_EC_SUCCESS){
+                printf("[%s]: koopa_generate_if error: %s\n", __func__, koopa_error_code_str(code));
+                abort();
+            }
             break;
         case Statement_sub_block:;
             int ret = symbol_list_append_sub_block();
@@ -1088,6 +1283,8 @@ static void koopa_raw_destory_value(koopa_raw_value_t value);
 koopa_raw_program_t koopa_generate_ast_to_raw(const struct BaseAST *ast){
     struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)ast;
     symbol_list_init();
+    dyn_list_init(&while_entry_block_list);
+    dyn_list_init(&while_end_block_list);
     const_zero = koopa_generate_integer_value(0);
     if(const_zero == NULL){
         printf("[%s] const_zero error\n", __func__);
@@ -1117,6 +1314,8 @@ koopa_raw_program_t koopa_generate_ast_to_raw(const struct BaseAST *ast){
     if(const_one->used_by.len == 0){
         koopa_raw_destory_value(const_one);
     }
+    dyn_list_del(&while_entry_block_list);
+    dyn_list_del(&while_end_block_list);
     symbol_list_del();
     return raw;
 }

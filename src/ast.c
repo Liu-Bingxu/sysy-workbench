@@ -168,22 +168,37 @@ static struct Value *Value_reduce(struct Value *exp){
     }
 }
 
-static int reduce_block(struct Block *block);
+static int reduce_block(struct Block *block, struct while_block **pwhile_block);
 
-static int reduce_stmt(struct Stmt *Stmt, void **objp){
+static int reduce_stmt(struct Stmt *Stmt, void **objp, struct while_block **pwhile_block){
+    struct Break *Break = (struct Break *)Stmt;
     struct assign *assign = (struct assign *)Stmt;
     struct Variable *Variable = (struct Variable *)Stmt;
     struct if_block *if_block = (struct if_block *)Stmt;
     struct sub_block *sub_block = (struct sub_block *)Stmt;
+    struct while_block *while_block = (struct while_block *)Stmt;
     int ret = 0;
     switch(Variable->Statement_type){
+        case Statement_break:;
+        case Statement_continue:;
+            Break->while_block = (*pwhile_block);
+            break;
+        case Statement_while_block:;
+            while_block->exp = Value_reduce(while_block->exp);
+            assert(while_block->exp);
+            struct while_block *temp_while_block = (*pwhile_block);
+            (*pwhile_block) = while_block;
+            if(while_block->while_Stmt)
+                reduce_stmt(while_block->while_Stmt, (void **)&while_block->while_Stmt, pwhile_block);
+            (*pwhile_block) = temp_while_block;
+            break;
         case Statement_if_block:;
             if_block->exp = Value_reduce(if_block->exp);
             assert(if_block->exp);
             if(if_block->if_Stmt)
-                reduce_stmt(if_block->if_Stmt, (void **)&if_block->if_Stmt);
+                reduce_stmt(if_block->if_Stmt, (void **)&if_block->if_Stmt, pwhile_block);
             if(if_block->else_Stmt)
-                reduce_stmt(if_block->else_Stmt, (void **)&if_block->else_Stmt);
+                reduce_stmt(if_block->else_Stmt, (void **)&if_block->else_Stmt, pwhile_block);
             break;
         case Statement_sub_block:;
             ret = symbol_list_append_sub_block();
@@ -191,7 +206,7 @@ static int reduce_stmt(struct Stmt *Stmt, void **objp){
                 printf("[%s]: symbol_list_append_sub_block error\n", __func__);
                 abort();
             }
-            ret = reduce_block(sub_block->sub_block);
+            ret = reduce_block(sub_block->sub_block, pwhile_block);
             if(ret != 0){
                 printf("[%s]: reduce_block error\n", __func__);
                 abort();
@@ -249,11 +264,11 @@ static int reduce_stmt(struct Stmt *Stmt, void **objp){
     return 0;
 }
 
-static int reduce_block(struct Block *block){
+static int reduce_block(struct Block *block, struct while_block **pwhile_block){
     void **objp = NULL;
     dyn_list_for_each(&block->stmt, objp){
         struct Stmt *Stmt = (struct Stmt *)(*objp);
-        int ret = reduce_stmt(Stmt, objp);
+        int ret = reduce_stmt(Stmt, objp, pwhile_block);
         if(ret != 0){
             printf("[%s]: reduce_block error\n", __func__);
             abort();
@@ -268,7 +283,8 @@ static int reduce_funcdef(struct FuncDef *funcdef){
         printf("[%s]: symbol_list_append_func error\n", __func__);
         abort();
     }
-    return reduce_block(funcdef->block);
+    struct while_block *while_block = NULL;
+    return reduce_block(funcdef->block, &while_block);
 }
 
 int reduce_ast(struct BaseAST *ast){
@@ -663,6 +679,84 @@ static void if_block_free(struct BaseAST *self){
     free(if_block);
 }
 
+static int while_block_dump_koopa_text(struct BaseAST *self, FILE *outfile){
+    struct while_block *while_block = (struct while_block *)self;
+    if((while_block->exp->type == Value_Integer) && (((struct Value_Integer *)while_block->exp)->integer)){
+        uint32_t while_index = get_while_index();
+        while_block->while_index = while_index;
+        dump_indent(outfile, 2); fprintf(outfile, "jump %%while_loop_%u\n", while_index);
+        dump_indent(outfile, 1); fprintf(outfile, "%%while_loop_%u:\n", while_index);
+        if(while_block->while_Stmt){
+            int ret = while_block->while_Stmt->base.dump_koopa_text((struct BaseAST *)while_block->while_Stmt, outfile);
+            if(ret < 0){
+                printf("[%s]: while_block->while_Stmt->base.dump_koopa_text\n", __func__);
+                abort();
+            }
+            if(ret == 0){
+                dump_indent(outfile, 2); fprintf(outfile, "jump %%while_loop_%u\n", while_index);
+            }
+        }else{
+            dump_indent(outfile, 2); fprintf(outfile, "jump %%while_loop_%u\n", while_index);
+        }
+        dump_indent(outfile, 1); fprintf(outfile, "%%while_end_%u:\n", while_index);
+        return 0;
+    }else if(while_block->exp->type == Value_Integer){
+        return 0;
+    }
+    uint32_t while_index = get_while_index();
+    while_block->while_index = while_index;
+    dump_indent(outfile, 2); fprintf(outfile, "jump %%while_entry_%u\n", while_index);
+    dump_indent(outfile, 1); fprintf(outfile, "%%while_entry_%u:\n", while_index);
+    int ret = while_block->exp->base.dump_koopa_text((struct BaseAST *)while_block->exp, outfile);
+    if(ret != 0){
+        printf("[%s]: while_block->exp->base.dump_koopa_text\n", __func__);
+        abort();
+    }
+    dump_indent(outfile, 2); fprintf(outfile, "br %s, %%while_body_%u, %%while_end_%u\n", while_block->exp->name, while_index, while_index);
+    dump_indent(outfile, 1); fprintf(outfile, "%%while_body_%u:\n", while_index);
+    if(while_block->while_Stmt != NULL){
+        ret = while_block->while_Stmt->base.dump_koopa_text((struct BaseAST *)while_block->while_Stmt, outfile);
+        if(ret < 0){
+            printf("[%s]: while_block->while_Stmt->base.dump_koopa_text\n", __func__);
+            abort();
+        }
+        if(ret == 0){
+            dump_indent(outfile, 2); fprintf(outfile, "jump %%while_entry_%u\n", while_index);
+        }
+    }else{
+        dump_indent(outfile, 2); fprintf(outfile, "jump %%while_entry_%u\n", while_index);
+    }
+    dump_indent(outfile, 1); fprintf(outfile, "%%while_end_%u:\n", while_index);
+    return 0;
+}
+
+static void while_block_free(struct BaseAST *self){
+    struct while_block *while_block = (struct while_block *)self;
+    while_block->exp->base.free((struct BaseAST *)while_block->exp);
+    if(while_block->while_Stmt)
+        while_block->while_Stmt->base.free((struct BaseAST *)while_block->while_Stmt);
+    free(while_block);
+}
+
+static int Break_dump_koopa_text(struct BaseAST *self, FILE *outfile){
+    struct Break *Break = (struct Break *)self;
+    assert(Break->while_block);
+    dump_indent(outfile, 2); fprintf(outfile, "jump %%while_end_%u\n", Break->while_block->while_index);
+    return 1;
+}
+
+static void Break_free(struct BaseAST *self){
+    struct Break *Break = (struct Break *)self;
+    free(Break);
+}
+
+static int continue_dump_koopa_text(struct BaseAST *self, FILE *outfile){
+    struct Break *continue_Stmt = (struct Break *)self;
+    assert(continue_Stmt->while_block);
+    dump_indent(outfile, 2); fprintf(outfile, "jump %%while_entry_%u\n", continue_Stmt->while_block->while_index);
+    return 1;
+}
+
 static int sub_block_dump_koopa_text(struct BaseAST *self, FILE *outfile){
     struct sub_block *sub_block = (struct sub_block *)self;
     void **objp = NULL;
@@ -904,6 +998,40 @@ struct if_block *if_else_block_alloc(struct BaseAST *exp, struct BaseAST *if_Stm
     if_stmt_block->if_Stmt = (struct Stmt *)if_Stmt;
     if_stmt_block->else_Stmt = (struct Stmt *)else_Stmt;
     return if_stmt_block;
+}
+
+struct while_block *while_block_alloc(struct BaseAST *exp, struct BaseAST *while_Stmt){
+    struct while_block *while_block = malloc(sizeof(struct if_block));
+    if(while_block == NULL)
+        return NULL;
+    while_block->base.dump_koopa_text = while_block_dump_koopa_text;
+    while_block->base.free = while_block_free;
+    while_block->Statement_type = Statement_while_block;
+    while_block->exp = (struct Value *)exp;
+    while_block->while_Stmt = (struct Stmt *)while_Stmt;
+    return while_block;
+}
+
+struct Break *Break_alloc(void){
+    struct Break *Break = malloc(sizeof(struct Break));
+    if(Break == NULL)
+        return NULL;
+    Break->base.dump_koopa_text = Break_dump_koopa_text;
+    Break->base.free = Break_free;
+    Break->Statement_type = Statement_break;
+    Break->while_block = NULL;
+    return Break;
+}
+
+struct Break *continue_alloc(void){
+    struct Break *continue_Stmt = malloc(sizeof(struct Break));
+    if(continue_Stmt == NULL)
+        return NULL;
+    continue_Stmt->base.dump_koopa_text = continue_dump_koopa_text;
+    continue_Stmt->base.free = Break_free;
+    continue_Stmt->Statement_type = Statement_continue;
+    continue_Stmt->while_block = NULL;
+    return continue_Stmt;
 }
 
 struct sub_block *sub_block_alloc(struct BaseAST *sub_block){

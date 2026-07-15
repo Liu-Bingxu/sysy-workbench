@@ -2,6 +2,7 @@
 #define __DYNAMIC_LIST_H__
 
 #include <stdint.h>
+#include <assert.h>
 
 #define likely(x)       __builtin_expect(!!(x), 1)
 #define unlikely(x)     __builtin_expect(!!(x), 0)
@@ -91,6 +92,8 @@ typedef struct{
     for(objectp = (dyn_list)->list; objectp < ((dyn_list)->list + (dyn_list)->len); objectp++)  
 
 #define dyn_list_del(dyn_list)  free((dyn_list)->list)
+
+#define dyn_list_get_value(dyn_list, index)  ({assert((dyn_list)->len > index); (dyn_list)->list[index];})
 
 #define dyn_list_has_value(dyn_list)  ((dyn_list)->len != 0)
 

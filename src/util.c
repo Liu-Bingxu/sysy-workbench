@@ -5,6 +5,7 @@
 #include "util.h"
 
 static uint32_t if_index = (uint32_t)-1;
+static uint32_t while_index = (uint32_t)-1;
 static uint32_t and_index = (uint32_t)-1;
 static uint32_t or_index = (uint32_t)-1;
 static uint32_t temp_index = (uint32_t)-1;
@@ -12,6 +13,11 @@ static uint32_t temp_index = (uint32_t)-1;
 uint32_t get_if_index(void){
     if_index++;
     return if_index;
+}
+
+uint32_t get_while_index(void){
+    while_index++;
+    return while_index;
 }
 
 uint32_t get_and_index(void){
@@ -26,6 +32,7 @@ uint32_t get_or_index(void){
 
 void temp_index_clear(void){
     if_index = (uint32_t)-1;
+    while_index = (uint32_t)-1;
     and_index = (uint32_t)-1;
     or_index = (uint32_t)-1;
     temp_index = (uint32_t)-1;

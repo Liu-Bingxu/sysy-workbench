@@ -5,7 +5,7 @@ second_opts=("-koopa" "-riscv")
 
 # 定义第四个参数的可能值 (lv1 到 lv9)
 fourth_opts=("lv1")
-for i in $(seq 3 6); do
+for i in $(seq 3 7); do
     fourth_opts+=("lv${i}")
 done
 
