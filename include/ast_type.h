@@ -22,9 +22,11 @@ typedef enum Statement_type_enum{
 }Statement_type_enum_t;
 
 typedef enum Variable_type_enum{
-    Variable_normal,           // 不带初始化的变量
-    Variable_normal_with_init, // 带初始化的变量
-    Variable_constant,         // 带初始化的常量（常量必须初始化，并且常量必须能在编译时被计算出来）
+    Variable_normal,                    // 不带初始化的变量
+    Variable_normal_with_init,          // 带初始化的变量
+    Variable_constant,                  // 带初始化的常量（常量必须初始化，并且常量必须能在编译时被计算出来）
+    Global_Variable_normal,             // 全局不带初始化的变量
+    Global_Variable_normal_with_init,   // 全局带初始化的变量
 }Variable_type_enum_t;
 
 struct Variable{

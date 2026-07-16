@@ -82,6 +82,10 @@ struct Koopa_alloc{
     int repeat;
 };
 
+struct Koopa_global_alloc{
+    struct Koopa_Value *init;
+};
+
 struct Koopa_load{
     struct Koopa_Value *src;
 };
@@ -126,6 +130,7 @@ struct Koopa_Value{
     union{
         struct Koopa_Integer Integer;
         struct Koopa_alloc alloc;
+        struct Koopa_global_alloc global_alloc;
         struct Koopa_Operation Operation;
         struct Koopa_load load;
         struct Koopa_store store;

@@ -53,8 +53,11 @@ void yyerror(struct BaseAST **ast, const char *s);
 %token <str_val> IDENT
 %token <int_val> INT_CONST
 
-%left AND OR
-%left '&' '^' '|'
+%left OR
+%left AND
+%left '|'
+%left '^'
+%left '&'
 %left EQ NE
 %left GE LE '<' '>'
 %left '+' '-'

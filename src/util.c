@@ -41,9 +41,23 @@ void temp_index_clear(void){
 static struct symbol_list symbol_list;
 
 int symbol_list_append_global_value(void *data, const char *name){
-    (void)data;
-    (void)name;
-    abort();
+    struct symbol_node *symbol = malloc(sizeof(struct symbol_node));
+    if(symbol == NULL){
+        printf("[%s]: malloc error\n", __func__);
+        abort();
+    }
+    symbol->data = data;
+    symbol->name = name;
+    void **objp = NULL;
+    dyn_list_for_each(&symbol_list.global_value, objp){
+        struct symbol_name *node = (struct symbol_name *)(*objp);
+        if(strcmp(node->name, symbol->name) == 0){
+            printf("Redefinition of '%s' as global value symbol clang(Redefinition)\n", symbol->name);
+            abort();
+        }
+    }
+    dyn_list_push_double(&symbol_list.global_value, symbol);
+    return 0;
 }
 
 int symbol_list_append_func(void *data, const char *name){
@@ -116,6 +130,7 @@ int symbol_list_append_value(void *data, const char *name){
         struct symbol_node *node = (struct symbol_node *)(*objp);
         if(strcmp(node->name, symbol->name) == 0){
             printf("[Warning]: Declaration shadows a variable in the global scope;name:%s clang(-Wshadow)\n", symbol->name);
+            repeat++;
         }
     }
     dyn_list_for_each(&symbol_list.func_value, objp){
