@@ -41,6 +41,7 @@ struct Variable_with_init{
 };
 
 typedef enum Value_type_enum{
+    Value_call,
     Value_Integer,
     Value_Leftvalue,
     Value_operation,
@@ -73,6 +74,13 @@ struct Value{
     Value_type_enum_t   type;
     // NULL if no name 
     const char          *name;
+};
+
+struct Value_call{
+    struct Value        base;
+    const char          *func_name;
+    dynamic_list_t      param_list;
+    struct FuncDef      *func;
 };
 
 struct Value_Integer{
@@ -137,20 +145,40 @@ struct Block{
     dynamic_list_t  stmt;
 };
 
+typedef enum type_enum{
+    type_i32,
+    type_void,
+    type_point,
+}type_enum_t;
+
 struct FuncType{
     struct BaseAST base;
-    char          *type;
+    type_enum_t    type;
+    union {
+        struct {
+            struct FuncType *sub_type;
+        }point;
+    }data;
+};
+
+struct parameter{
+    struct BaseAST  base;
+    struct FuncType *type;
+    char            *name;
+    struct Variable *var;
 };
 
 struct FuncDef{
     struct BaseAST  base;
     struct FuncType *type;
-    char            *ident;
+    char            *name;
+    dynamic_list_t  parameter;
     struct Block    *block;
 };
 
 struct CompUnitAST{
     struct BaseAST base;
+    dynamic_list_t global_value;
     dynamic_list_t funcdef;
 };
 
@@ -159,6 +187,7 @@ const char *op2printop(Value_op_type_enum_t op);
 
 int reduce_ast(struct BaseAST *ast);
 
+struct Value_call *Value_call_alloc(const char *func_name, dynamic_list_t *param_list);
 struct Value_Integer *Value_Integer_alloc(int int_const);
 struct Value_Leftvalue *Value_Leftvalue_alloc(const char *name);
 struct Value_operation *Value_operation_alloc(struct BaseAST *left, struct BaseAST *right, Value_op_type_enum_t op);
@@ -182,8 +211,17 @@ struct Block *Block_alloc(void);
 int           Block_append_Decl(struct BaseAST *self, dynamic_list_t *decl_list);
 int           Block_append_Stmt(struct BaseAST *self, struct BaseAST *stmt);
 
-struct FuncType *FuncType_alloc(char *type);
-struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *ident, struct BaseAST *block);
-struct CompUnitAST *CompUnit_alloc(struct BaseAST *funcdef);
+struct FuncType *FuncType_i32_alloc(void);
+struct FuncType *FuncType_void_alloc(void);
+struct FuncType *FuncType_point_alloc(struct BaseAST *sub_type);
+
+struct parameter *parameter_alloc(struct BaseAST *type, char *name);
+
+struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *name, dynamic_list_t *param_list, struct BaseAST *block);
+struct CompUnitAST *CompUnit_alloc(void);
+int                 CompUnit_append_decl(struct BaseAST *self, dynamic_list_t *decl_list);
+int                 CompUnit_append_func(struct BaseAST *self, struct BaseAST *func);
+
+int append_lib_func(struct BaseAST* CompUnit);
 
 #endif //AST_TYPE

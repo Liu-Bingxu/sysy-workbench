@@ -189,6 +189,16 @@ int symbol_list_del_sub_block(void){
     return 0;
 }
 
+void *symbol_list_find_func(const char *name){
+    void **objp = NULL;
+    dyn_list_for_each(&symbol_list.func_list, objp){
+        struct symbol_node *symbol = (struct symbol_node *)(*objp);
+        if(strcmp(symbol->name, name) == 0)
+            return symbol->data;
+    }
+    return NULL;
+}
+
 void *symbol_list_find_Variable(const char *name){
     void **objp = NULL;
     struct sub_block_symbol *sub_list = symbol_list.sub_block_symbol_final;

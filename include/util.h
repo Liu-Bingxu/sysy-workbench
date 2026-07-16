@@ -38,6 +38,7 @@ int symbol_list_append_value(void *data, const char *name);
 int symbol_list_append_sub_block(void);
 int symbol_list_del_sub_block(void);
 
+void *symbol_list_find_func(const char *name);
 void *symbol_list_find_Variable(const char *name);
 
 void symbol_list_init(void);

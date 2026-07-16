@@ -33,7 +33,8 @@ struct Koopa_type_point{
 
 struct Koopa_Paramter{
     struct Koopa_type   *type;
-    char                *name;
+    const char          *name;
+    struct Koopa_Value  *value;
 };
 
 enum Koopa_Value_kind{
@@ -109,6 +110,11 @@ struct Koopa_Jump{
     struct Koopa_Basic_block *Basic_block;
 };
 
+struct Koopa_Call{
+    struct Koopa_Function *call_func;
+    dynamic_list_t         paramter_list;
+};
+
 struct Koopa_Return{
     struct Koopa_Value *value;
     enum Koopa_Value_kind ret_kind;
@@ -125,6 +131,7 @@ struct Koopa_Value{
         struct Koopa_store store;
         struct Koopa_Branch branch;
         struct Koopa_Jump jump;
+        struct Koopa_Call call;
         struct Koopa_Return  Return;
     }data;
 };

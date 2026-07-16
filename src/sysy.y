@@ -49,7 +49,7 @@ void yyerror(struct BaseAST **ast, const char *s);
 // lexer 返回的所有 token 种类的声明
 // 注意 IDENT 和 INT_CONST 会返回 token 的值, 分别对应 str_val 和 int_val
 %token  RETURN CONST IF ELSE WHILE BREAK CONTINUE GE LE EQ NE AND OR
-%token <str_val> INT
+%token INT VOID
 %token <str_val> IDENT
 %token <int_val> INT_CONST
 
@@ -63,13 +63,15 @@ void yyerror(struct BaseAST **ast, const char *s);
 %nonassoc ELSE
 
 // 非终结符的类型定义
-%type <ast_val> FuncType FuncDef Block Stmt Number
+%type <ast_val> FuncDef Block Stmt Number CompUnit
 %type <ast_val> Exp PrimaryExp UnaryExp MulExp AddExp RelExp EqExp LogicExp // lv3：运算符
 %type <ast_val> ConstDecl_one VarDecl_one BlockItem LVal // lv4：变量和常量
 %type <list_val> Decl ConstDecl VarDecl // lv4：变量和常量
 %type <ast_val> sub_block // lv5：子语句块
 %type <ast_val> if_else_block // lv6：if语句块
 %type <ast_val> while_block // lv7：while语句块
+%type <ast_val> FuncFParam BType // lv7：全局变量和函数
+%type <list_val> FuncFParams FuncRParams // lv7：全局变量和函数
 
 %%
 
@@ -82,28 +84,109 @@ void yyerror(struct BaseAST **ast, const char *s);
 // 此时我们应该把 FuncDef 返回的结果收集起来, 作为 AST 传给调用 parser 的函数
 // $1 指代规则里第一个符号的返回值, 也就是 FuncDef 的返回值
 CompUnit: FuncDef {
-    struct CompUnitAST *CompUnit = CompUnit_alloc($1);
+    struct CompUnitAST *CompUnit = CompUnit_alloc();
+    if(CompUnit == NULL)
+        yyerror(NULL, "[CompUnit]: memory not enough");
+    int ret = append_lib_func((struct BaseAST *)CompUnit);
+    if(ret != 0)
+        yyerror(NULL, "[CompUnit]: append_lib_func error");
+    ret = CompUnit_append_func((struct BaseAST *)CompUnit, $1);
+    if(ret != 0)
+        yyerror(NULL, "[CompUnit]: CompUnit_append_func error");
     *ast = (struct BaseAST *)CompUnit;
-};
+    $$ = (struct BaseAST *)CompUnit;
+}
+    | CompUnit FuncDef {
+    int ret = CompUnit_append_func($1, $2);
+    if(ret != 0)
+        yyerror(NULL, "[CompUnit]: CompUnit_append_func error");
+    *ast = $1;
+    $$ = $1;
+}
+    | Decl {
+    struct CompUnitAST *CompUnit = CompUnit_alloc();
+    if(CompUnit == NULL)
+        yyerror(NULL, "[CompUnit]: memory not enough");
+    int ret = append_lib_func((struct BaseAST *)CompUnit);
+    if(ret != 0)
+        yyerror(NULL, "[CompUnit]: append_lib_func error");
+    ret = CompUnit_append_decl((struct BaseAST *)CompUnit, $1);
+    if(ret != 0)
+        yyerror(NULL, "[CompUnit]: CompUnit_append_decl error");
+    *ast = (struct BaseAST *)CompUnit;
+    $$ = (struct BaseAST *)CompUnit;
+}
+    | CompUnit Decl {
+    int ret = CompUnit_append_decl($1, $2);
+    if(ret != 0)
+        yyerror(NULL, "[CompUnit]: CompUnit_append_decl error");
+    *ast = $1;
+    $$ = $1;
+}
 
 // FuncDef ::= FuncType IDENT '(' ')' Block;
 // 我们这里可以直接写 '(' 和 ')', 因为之前在 lexer 里已经处理了单个字符的情况
 // 解析完成后, 把这些符号的结果收集起来, 然后拼成一个新的字符串, 作为结果返回
 // $$ 表示非终结符的返回值, 我们可以通过给这个符号赋值的方法来返回结果
-FuncDef: FuncType IDENT '(' ')' Block {
-    struct FuncDef *funcdef = FuncDef_alloc($1, $2, $5);
+FuncDef: BType IDENT '(' ')' Block {
+    struct FuncDef *funcdef = FuncDef_alloc($1, $2, NULL, $5);
     if(funcdef == NULL)
         yyerror(NULL, "[FuncDef]: memory not enough");
     $$ = (struct BaseAST *)funcdef;
-};
-
-// 同上, 不再解释
-FuncType: INT {
-    struct FuncType *functype = FuncType_alloc(strdup("int"));
+}
+    | BType IDENT '(' FuncFParams ')' Block {
+    struct FuncDef *funcdef = FuncDef_alloc($1, $2, $4, $6);
+    if(funcdef == NULL)
+        yyerror(NULL, "[FuncDef]: memory not enough");
+    $$ = (struct BaseAST *)funcdef;
+}
+    | VOID IDENT '(' ')' Block {
+    struct FuncType *functype = FuncType_void_alloc();
     if(functype == NULL)
-        yyerror(NULL, "[FuncType]: memory not enough");
+        yyerror(NULL, "[FuncDef]: memory not enough");
     $$ = (struct BaseAST *)functype;
-};
+    struct FuncDef *funcdef = FuncDef_alloc((struct BaseAST *)functype, $2, NULL, $5);
+    if(funcdef == NULL)
+        yyerror(NULL, "[FuncDef]: memory not enough");
+    $$ = (struct BaseAST *)funcdef;
+}
+    | VOID IDENT '(' FuncFParams ')' Block {
+    struct FuncType *functype = FuncType_void_alloc();
+    if(functype == NULL)
+        yyerror(NULL, "[FuncDef]: memory not enough");
+    $$ = (struct BaseAST *)functype;
+    struct FuncDef *funcdef = FuncDef_alloc((struct BaseAST *)functype, $2, $4, $6);
+    if(funcdef == NULL)
+        yyerror(NULL, "[FuncDef]: memory not enough");
+    $$ = (struct BaseAST *)funcdef;
+}
+
+FuncFParams: FuncFParam {
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[FuncFParams]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, $1);
+    $$ = list;
+}
+    | FuncFParams ',' FuncFParam {
+    dyn_list_push_double($1, $3);
+    $$ = $1;
+}
+
+FuncFParam: BType IDENT {
+    struct parameter *parameter = parameter_alloc($1, $2);
+    if(parameter == NULL)
+        yyerror(NULL, "[FuncFParam]: memory not enough");
+    $$ = (struct BaseAST *)parameter;
+}
+
+BType: INT {
+    struct FuncType *btype = FuncType_i32_alloc();
+    if(btype == NULL)
+        yyerror(NULL, "[BType]: memory not enough");
+    $$ = (struct BaseAST *)btype;
+}
 
 Block: '{' BlockItem '}' {
     $$ = $2;
@@ -188,20 +271,26 @@ VarDecl: VarDecl_one{
     $$ = $1;
 }
 
-ConstDecl_one: CONST INT IDENT '=' Exp {
+ConstDecl_one: CONST BType IDENT '=' Exp {
+    struct BaseAST *btype = $2;
+    btype->free(btype);
     struct Variable_with_init *constant = Variable_constant_alloc($3, $5);
     if(constant == NULL)
         yyerror(NULL, "[ConstDecl_one]: memory not enough");
     $$ = (struct BaseAST *)constant;
 }
 
-VarDecl_one: INT IDENT{
+VarDecl_one: BType IDENT{
+    struct BaseAST *btype = $1;
+    btype->free(btype);
     struct Variable *var = Variable_alloc($2);
     if(var == NULL)
         yyerror(NULL, "[VarDecl_one]: Variable_alloc error");
     $$ = (struct BaseAST *)var;
 }
-    | INT IDENT '=' Exp {
+    | BType IDENT '=' Exp {
+    struct BaseAST *btype = $1;
+    btype->free(btype);
     struct Variable_with_init *var_init = Variable_with_init_alloc($2, $4);
     if(var_init == NULL)
         yyerror(NULL, "[VarDecl_one]: Variable_with_init_alloc error");
@@ -247,12 +336,18 @@ Stmt: LVal '=' Exp ';' {
     | ';' {
     $$ = NULL;
 }
+    | RETURN ';' {
+    struct Stmt *stmt = Stmt_return_alloc(NULL);
+    if(stmt == NULL)
+        yyerror(NULL, "[Stmt]: memory not enough");
+    $$ = (struct BaseAST *)stmt;
+}
     | RETURN Exp ';' {
     struct Stmt *stmt = Stmt_return_alloc($2);
     if(stmt == NULL)
         yyerror(NULL, "[Stmt]: memory not enough");
     $$ = (struct BaseAST *)stmt;
-};
+}
 
 sub_block: Block{
     $$ = $1;
@@ -300,6 +395,18 @@ LVal: IDENT {
 UnaryExp: PrimaryExp {
     $$ = $1;
 }
+    | IDENT '(' FuncRParams ')' {
+    struct Value_call *value = Value_call_alloc($1, $3);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
+    | IDENT '(' ')' {
+    struct Value_call *value = Value_call_alloc($1, NULL);
+    if(value == NULL)
+        yyerror(NULL, "[UnaryExp]: memory not enough");
+    $$ = (struct BaseAST *)value;
+}
     | '+' UnaryExp {
     $$ = $2;
 }
@@ -329,7 +436,20 @@ UnaryExp: PrimaryExp {
     if(value == NULL)
         yyerror(NULL, "[UnaryExp]: memory not enough");
     $$ = (struct BaseAST *)value;
-};
+}
+
+FuncRParams: Exp {
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[FuncFParams]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, $1);
+    $$ = list;
+}
+    | FuncRParams ',' Exp {
+    dyn_list_push_double($1, $3);
+    $$ = $1;
+}
 
 MulExp: UnaryExp {
     $$ = $1;

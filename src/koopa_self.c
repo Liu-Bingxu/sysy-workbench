@@ -1,18 +1,45 @@
 #include <stdlib.h>
+#include <string.h>
 #include <assert.h>
 #include "util.h"
 #include "koopa_self.h"
 
 static struct Koopa_type *AST2Koopa_type(struct FuncType *ast_type){
-    struct Koopa_type *type = malloc(sizeof(struct Koopa_type));
-    if(type == NULL){
-        printf("[%s]: malloc error\n", __func__);
-        abort();
+    switch (ast_type->type) {
+        case type_i32:;
+            struct Koopa_type *type = malloc(sizeof(struct Koopa_type));
+            if(type == NULL){
+                printf("[%s]: malloc error\n", __func__);
+                abort();
+            }
+            type->type = KOOPA_SELF_RTT_INT32;
+            return type;
+        case type_point:;
+            struct Koopa_type_point *point_type = malloc(sizeof(struct Koopa_type_point));
+            if(point_type == NULL){
+                printf("[%s]: malloc error\n", __func__);
+                abort();
+            }
+            point_type->type = KOOPA_SELF_RTT_POINTER;
+            struct Koopa_type *sub_type = AST2Koopa_type(ast_type->data.point.sub_type);
+            if(sub_type == NULL){
+                printf("[%s]: AST2Koopa_type sub_type error\n", __func__);
+                abort();
+            }
+            point_type->basic_type = sub_type;
+            return (struct Koopa_type *)point_type;
+        case type_void:;
+            struct Koopa_type *void_type = malloc(sizeof(struct Koopa_type));
+            if(void_type == NULL){
+                printf("[%s]: malloc error\n", __func__);
+                abort();
+            }
+            void_type->type = KOOPA_SELF_RTT_UNIT;
+            return void_type;
+        default:
+            printf("[%s]: Unkown type error\n", __func__);
+            abort();
     }
-    type->type = KOOPA_SELF_RTT_INT32;
-    // TODO 现在没有其他类型
-    (void)ast_type;
-    return type;
 }
 
 static struct Koopa_Value *Koopa_gen_store_value(struct Koopa_Value *dest, struct Koopa_Value *value){
@@ -64,6 +91,23 @@ static struct Koopa_Basic_block *Koopa_gen_Basic_block(const char *prefix, uint3
     return Basic_block;
 }
 
+int Koopa_parser_parameter(dynamic_list_t *src_list, dynamic_list_t *dest_list){
+    void **objp = NULL;
+    dyn_list_for_each(src_list, objp){
+        struct parameter *param = (struct parameter *)(*objp);
+        struct Koopa_Paramter *koopa_param = malloc(sizeof(struct Koopa_Paramter));
+        if(koopa_param == NULL){
+            printf("[%s]: malloc error\n", __func__);
+            abort();
+        }
+        koopa_param->type = AST2Koopa_type(param->type);
+        koopa_param->name = koopa_copy_name(name_symbol, param->name);
+        koopa_param->value = NULL;
+        dyn_list_push_linear(dest_list, koopa_param, 1);
+    }
+    return 0;
+}
+
 static int Koopa_parser_global_value(struct CompUnitAST *ast, struct Koopa_Global_Values *global_values){
     // TODO 现在没有全局变量
     (void)ast;
@@ -83,12 +127,34 @@ static struct Koopa_Value * Koopa_parser_temp_value_without_add(struct Value *va
             koopa_value->name = NULL;
             koopa_value->data.Integer.value = ((struct Value_Integer *)value)->integer;
             break;
+        case Value_call:
+            koopa_value->kind = KOOPA_SELF_RVT_CALL;
+            if(((struct Value_call *)value)->func->type->type != type_void)
+                koopa_value->name = get_temp_name();
+            else
+                koopa_value->name = NULL;
+            const char *temp_func_name = koopa_copy_name(name_symbol, ((struct Value_call *)value)->func_name);
+            koopa_value->data.call.call_func = symbol_list_find_func(temp_func_name);
+            if(koopa_value->data.call.call_func == NULL){
+                printf("[%s]: symbol_list_find_func error, func: %s no found\n", __func__, temp_func_name);
+                abort();
+            }
+            free((void *)temp_func_name);
+            dyn_list_init(&koopa_value->data.call.paramter_list);
+            void **objp = NULL;
+            dyn_list_for_each(&((struct Value_call *)value)->param_list, objp){
+                struct Value *param_value = (struct Value *)(*objp);
+                struct Koopa_Value *koopa_param_value = Koopa_parser_temp_value_without_add(param_value);
+                assert(koopa_param_value);
+                dyn_list_push_linear(&koopa_value->data.call.paramter_list, koopa_param_value, 1);
+            }
+            break;
         case Value_Leftvalue:
             koopa_value->kind = KOOPA_SELF_RVT_LOAD;
             koopa_value->name = get_temp_name();
             koopa_value->data.load.src = symbol_list_find_Variable(value->name);
             if(koopa_value->data.load.src == NULL){
-                printf("[%s]: symbol_list_find_Variable left error\n", __func__);
+                printf("[%s]: symbol_list_find_Variable left error, name: %s\n", __func__, value->name);
                 abort();
             }
             break;
@@ -122,6 +188,10 @@ static struct Koopa_Value * Koopa_parser_temp_value(struct Value *value, dynamic
     switch (value->type) {
         case Value_Integer:
             koopa_value = Koopa_parser_temp_value_without_add(value);
+            break;
+        case Value_call:
+            koopa_value = Koopa_parser_temp_value_without_add(value);
+            dyn_list_push_linear(value_dyn_list, koopa_value, 1);
             break;
         case Value_Leftvalue:
             koopa_value = Koopa_parser_temp_value_without_add(value);
@@ -198,13 +268,16 @@ static int Koopa_parser_Stmt_assign(struct Stmt *ret_stmt, struct Koopa_Basic_bl
 }
 
 static int Koopa_parser_Stmt_return(struct Stmt *stmt, struct Koopa_Basic_block *Basic_block){
-    struct Koopa_Value *ret_value = Koopa_parser_temp_value(stmt->use_value, &Basic_block->value_dyn_list);
-    if(ret_value == NULL){
-        printf("[Koopa_parser_Stmt_return]: Koopa_parser_temp_value error\n");
-        abort();
+    struct Koopa_Value *ret_value = NULL;
+    if(stmt->use_value){
+        ret_value = Koopa_parser_temp_value(stmt->use_value, &Basic_block->value_dyn_list);
+        if(ret_value == NULL){
+            printf("[Koopa_parser_Stmt_return]: Koopa_parser_temp_value error\n");
+            abort();
+        }
     }
     if(stmt->Statement_type == Statement_exp){
-        if(ret_value->kind == KOOPA_SELF_RVT_INTEGER){
+        if(ret_value && (ret_value->kind == KOOPA_SELF_RVT_INTEGER)){
             ret_value->name = get_temp_name();
             dyn_list_push_linear(&Basic_block->value_dyn_list, ret_value, 1);
             abort();
@@ -218,7 +291,10 @@ static int Koopa_parser_Stmt_return(struct Stmt *stmt, struct Koopa_Basic_block 
     }
     value->kind = KOOPA_SELF_RVT_RETURN;
     value->data.Return.value = ret_value;
-    value->data.Return.ret_kind = ret_value->kind;
+    if(ret_value)
+        value->data.Return.ret_kind = ret_value->kind;
+    else
+        value->data.Return.ret_kind = KOOPA_SELF_RVT_INTEGER;
     dyn_list_push_linear(&Basic_block->value_dyn_list, value, 1);
     return 0;
 }
@@ -556,29 +632,82 @@ static int Koopa_parser_func_def_list(dynamic_list_t *funcdef_list, dynamic_list
             printf("[%s]: malloc error\n", __func__);
             abort();
         }
-        func_def->name = (char *)koopa_copy_name(name_symbol, funcdef->ident);
+        func_def->name = (char *)koopa_copy_name(name_symbol, funcdef->name);
+        if(func_def->name == NULL){
+            printf("[Koopa_parser_func_def_list]: koopa_copy_name error\n");
+            abort();
+        }
         int ret = symbol_list_append_func(func_def, func_def->name);
         if(ret != 0){
             printf("[Koopa_parser_func_def_list]: symbol_list_append_func error\n");
             abort();
         }
-        if(func_def->name == NULL){
-            printf("[Koopa_parser_func_def_list]: koopa_copy_name error\n");
+        func_def->type = AST2Koopa_type(funcdef->type);
+        dyn_list_init(&func_def->paramter_dyn_list);
+        ret = Koopa_parser_parameter(&funcdef->parameter, &func_def->paramter_dyn_list);
+        if(ret != 0){
+            printf("[%s]: Koopa_parser_parameter error\n", __func__);
             abort();
         }
-        func_def->type = AST2Koopa_type(funcdef->type);
-        // TODO 现在没有函数参数
-        dyn_list_init(&func_def->paramter_dyn_list);
         dyn_list_init(&func_def->block_dyn_list);
+        if(!funcdef->block){
+            dyn_list_push_linear(koopa_funcdef_list, func_def, 1);
+            continue;
+        }
         struct Koopa_Basic_block *Basic_block = Koopa_gen_Basic_block("entry", 0, &func_def->block_dyn_list);
         if(Basic_block == NULL){
             printf("[Koopa_parser_block]: Koopa_gen_Basic_block error\n");
             abort();
         }
+        void **objp2 = NULL;
+        dyn_list_for_each(&func_def->paramter_dyn_list, objp2){
+            struct Koopa_Paramter *parameter = (struct Koopa_Paramter *)(*objp2);
+            struct Koopa_Value *alloc_value = malloc(sizeof(struct Koopa_Value));
+            if(alloc_value == NULL){
+                printf("[Koopa_parser_decl]: malloc error\n");
+                abort();
+            }
+            alloc_value->kind = KOOPA_SELF_RVT_ALLOC;
+            alloc_value->name = strdup(parameter->name);
+            alloc_value->data.alloc.repeat = symbol_list_append_value(alloc_value, alloc_value->name);
+            if(alloc_value->data.alloc.repeat != 0){
+                printf("[%s]: symbol_list_append_value error\n", __func__);
+                abort();
+            }
+            dyn_list_push_linear(&Basic_block->value_dyn_list, alloc_value, 1);
+            parameter->value = malloc(sizeof(struct Koopa_Value));
+            if(parameter->value == NULL){
+                printf("[%s]: malloc error\n", __func__);
+                abort();
+            }
+            parameter->value->kind = KOOPA_SELF_RVT_FUNC_ARG_REF;
+            parameter->value->name = alloc_value->name;
+            struct Koopa_Value *store_inst = Koopa_gen_store_value(alloc_value, parameter->value);
+            if(store_inst == NULL){
+                printf("[%s]: Koopa_gen_store_value error\n", __func__);
+                abort();
+            }
+            dyn_list_push_linear(&Basic_block->value_dyn_list, store_inst, 1);
+        }
         ret = Koopa_parser_block(funcdef->block, &func_def->block_dyn_list, &Basic_block);
         if(ret < 0){
-            printf("[%s]: Koopa_parser_block error\n", __func__);
+            printf("[%s]: Koopa_parser_block error, ret: %d\n", __func__, ret);
             abort();
+        }
+        if((ret == 0) && (funcdef->type->type != type_void)){
+            printf("ERROR: func %s has not reutrn Stmt\n", funcdef->name);
+            abort();
+        }
+        if(ret == 0){
+            struct Koopa_Value *return_stmt = malloc(sizeof(struct Koopa_Value));
+            if(return_stmt == NULL){
+                printf("[%s]: malloc error\n", __func__);
+                abort();
+            }
+            return_stmt->kind = KOOPA_SELF_RVT_RETURN;
+            return_stmt->data.Return.value = NULL;
+            return_stmt->data.Return.ret_kind = KOOPA_SELF_RVT_INTEGER;
+            dyn_list_push_linear(&Basic_block->value_dyn_list, return_stmt, 1);
         }
         dyn_list_push_linear(koopa_funcdef_list, func_def, 1);
     }
@@ -612,13 +741,17 @@ static void Koopa_self_type_destory(struct Koopa_type *type){
         struct Koopa_type_point *point = (struct Koopa_type_point *)type;
         Koopa_self_type_destory(point->basic_type);
     }
+    if(type->type == KOOPA_SELF_RTT_ARRAY){
+        struct Koopa_type_array *array = (struct Koopa_type_array *)type;
+        Koopa_self_type_destory(array->basic_type);
+    }
     free(type);
 }
 
 static void Koopa_self_value_destory(struct Koopa_Value *value){
     switch (value->kind) {
         case KOOPA_SELF_RVT_RETURN:
-            if(value->data.Return.ret_kind == KOOPA_SELF_RVT_INTEGER)
+            if(value->data.Return.value && (value->data.Return.ret_kind == KOOPA_SELF_RVT_INTEGER))
                 Koopa_self_value_destory(value->data.Return.value);
             break;
         case KOOPA_SELF_RVT_ALLOC:
@@ -630,6 +763,13 @@ static void Koopa_self_value_destory(struct Koopa_Value *value){
             Koopa_self_value_destory(value->data.Operation.right);
             free((void *)value->name);
             break;
+        case KOOPA_SELF_RVT_CALL:;
+            void **objp = NULL;
+            dyn_list_for_each(&value->data.call.paramter_list, objp){
+                struct Koopa_Value *param_value = (struct Koopa_Value *)(*objp);
+                Koopa_self_value_destory(param_value);
+            }
+            dyn_list_del(&value->data.call.paramter_list);
         case KOOPA_SELF_RVT_LOAD:
             free((void *)value->name);
             break;
@@ -648,7 +788,6 @@ static void Koopa_self_value_destory(struct Koopa_Value *value){
         case KOOPA_SELF_RVT_GLOBAL_ALLOC:
         case KOOPA_SELF_RVT_GET_PTR:
         case KOOPA_SELF_RVT_GET_ELEM_PTR:
-        case KOOPA_SELF_RVT_CALL:
         default:
             printf("[Koopa_self_value_destory]: Unsupport type error\n");
             abort();
@@ -677,8 +816,9 @@ static void Koopa_self_block_destory(struct Koopa_Basic_block *Block){
 }
 
 static void Koopa_self_param_destory(struct Koopa_Paramter *param){
-    free(param->name);
+    free((void *)param->name);
     Koopa_self_type_destory(param->type);
+    free(param->value);
     free(param);
 }
 
@@ -719,11 +859,19 @@ void Koopa_self_Program_destory(struct Koopa_Program *Program){
 }
 
 static void Koopa_self_type_dump(struct Koopa_type *type, FILE *outfile){
-    if(type->type != KOOPA_SELF_RTT_INT32){
-        printf("Now don't support other type(not i32)\n");
-        abort();
+    switch (type->type) {
+        case KOOPA_SELF_RTT_INT32:
+            fprintf(outfile, "i32");
+            return;
+        case KOOPA_SELF_RTT_POINTER:
+            fprintf(outfile, "*");
+            Koopa_self_type_dump(((struct Koopa_type_point *)type)->basic_type, outfile);
+            return;
+        case KOOPA_SELF_RTT_ARRAY:
+        case KOOPA_SELF_RTT_UNIT:
+        default:
+            abort();
     }
-    fprintf(outfile, "i32");
 }
 
 static void Koopa_self_integer_value_dump(struct Koopa_Value *value, FILE *outfile){
@@ -849,12 +997,42 @@ static void Koopa_self_jump_value_dump(struct Koopa_Value *value, FILE *outfile)
     dump_indent(outfile, 2); fprintf(outfile, "jump %s\n", value->data.jump.Basic_block->name);
 }
 
+static void Koopa_self_call_value_dump(struct Koopa_Value *value, FILE *outfile){
+    void **objp = NULL;
+    dyn_list_for_each(&value->data.call.paramter_list, objp){
+        struct Koopa_Value *param_value = (struct Koopa_Value *)(*objp);
+        if(param_value->kind != KOOPA_SELF_RVT_INTEGER)
+            Koopa_self_value_dump(param_value, outfile);
+    }
+    dump_indent(outfile, 2); 
+    if(value->name)
+        fprintf(outfile, "%s = ", value->name);
+    fprintf(outfile, "call %s(", value->data.call.call_func->name);
+    int dot_cnt = 0;
+    dyn_list_for_each(&value->data.call.paramter_list, objp){
+        if(dot_cnt != 0)
+            fprintf(outfile, ", ");
+        struct Koopa_Value *param_value = (struct Koopa_Value *)(*objp);
+        if(param_value->kind != KOOPA_SELF_RVT_INTEGER)
+            fprintf(outfile, "%s", param_value->name);
+        else
+            fprintf(outfile, "%d", param_value->data.Integer.value);
+        dot_cnt++;
+    }
+    fprintf(outfile, ")\n");
+}
+
 static void Koopa_self_ret_value_dump(struct Koopa_Value *value, FILE *outfile){
+    if(value->data.Return.value == NULL){
+        dump_indent(outfile, 2); fprintf(outfile, "ret\n");
+        return;
+    }
     switch (value->data.Return.value->kind) {
         case KOOPA_SELF_RVT_INTEGER:
             dump_indent(outfile, 2); fprintf(outfile, "ret %d\n", value->data.Return.value->data.Integer.value);
             return;
         case KOOPA_SELF_RVT_LOAD:
+        case KOOPA_SELF_RVT_CALL:
         case KOOPA_SELF_RVT_BINARY:
             dump_indent(outfile, 2); fprintf(outfile, "ret %s\n", value->data.Return.value->name);
             return;
@@ -871,13 +1049,11 @@ static void Koopa_self_ret_value_dump(struct Koopa_Value *value, FILE *outfile){
         case KOOPA_SELF_RVT_GET_ELEM_PTR:
         case KOOPA_SELF_RVT_BRANCH:
         case KOOPA_SELF_RVT_JUMP:
-        case KOOPA_SELF_RVT_CALL:
         default:
             printf("[return]: Unsupport type error\n");
             abort();
             break;
     }
-
 }
 
 static void Koopa_self_value_dump(struct Koopa_Value *value, FILE *outfile){
@@ -906,6 +1082,9 @@ static void Koopa_self_value_dump(struct Koopa_Value *value, FILE *outfile){
         case KOOPA_SELF_RVT_JUMP:
             Koopa_self_jump_value_dump(value, outfile);
             return;
+        case KOOPA_SELF_RVT_CALL:
+            Koopa_self_call_value_dump(value, outfile);
+            return;
         case KOOPA_SELF_RVT_ZERO_INIT:
         case KOOPA_SELF_RVT_UNDEF:
         case KOOPA_SELF_RVT_AGGREGATE:
@@ -914,7 +1093,6 @@ static void Koopa_self_value_dump(struct Koopa_Value *value, FILE *outfile){
         case KOOPA_SELF_RVT_GLOBAL_ALLOC:
         case KOOPA_SELF_RVT_GET_PTR:
         case KOOPA_SELF_RVT_GET_ELEM_PTR:
-        case KOOPA_SELF_RVT_CALL:
         default:
             printf("[value]: Unsupport type error\n");
             abort();
@@ -938,21 +1116,39 @@ static void Koopa_self_block_dump(struct Koopa_Basic_block *Block, FILE *outfile
 }
 
 static void Koopa_self_param_dump(struct Koopa_Paramter *param, FILE *outfile){
-    // TODO 现在没有参数
-    (void)param;
-    (void)outfile;
+    fprintf(outfile, "%s: ", param->name);
+    Koopa_self_type_dump(param->type, outfile);
 }
 
 static void Koopa_self_func_def_dump(struct Koopa_Function *func, FILE *outfile){
-    fprintf(outfile, "fun %s(", func->name);
+    if(dyn_list_has_value(&func->block_dyn_list))
+        fprintf(outfile, "fun %s(", func->name);
+    else
+        fprintf(outfile, "decl %s(", func->name);
     void **objp;
+    int dot_cnt = 0;
     dyn_list_for_each(&func->paramter_dyn_list, objp){
+        if(dot_cnt != 0)
+            fprintf(outfile, ", ");
         struct Koopa_Paramter *param = (struct Koopa_Paramter *)(*objp);
-        Koopa_self_param_dump(param, outfile);
+        if(dyn_list_has_value(&func->block_dyn_list))
+            Koopa_self_param_dump(param, outfile);
+        else
+            Koopa_self_type_dump(param->type, outfile);
+        dot_cnt++;
     }
-    fprintf(outfile, "): ");
-    Koopa_self_type_dump(func->type, outfile);
-    fprintf(outfile, " {\n");
+    if(func->type->type != KOOPA_SELF_RTT_UNIT){
+        fprintf(outfile, "): ");
+        Koopa_self_type_dump(func->type, outfile);
+    }else{
+        fprintf(outfile, ")");
+    }
+    if(dyn_list_has_value(&func->block_dyn_list))
+        fprintf(outfile, " {\n");
+    else{
+        fprintf(outfile, "\n");
+        return;
+    }
     dyn_list_for_each(&func->block_dyn_list, objp){
         struct Koopa_Basic_block *Block = (struct Koopa_Basic_block *)(*objp);
         Koopa_self_block_dump(Block, outfile);

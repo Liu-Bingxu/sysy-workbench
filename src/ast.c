@@ -83,17 +83,13 @@ static struct Value *Value_calculation(struct Value_operation *exp){
 static struct Value *Value_dup(struct Value *value){
     struct Value *new_value = NULL;
     switch (value->type) {
+        case Value_call:
+        case Value_Leftvalue:
+            abort();
         case Value_Integer:
             new_value = (struct Value *)Value_Integer_alloc(((struct Value_Integer *)value)->integer);
             if(new_value == NULL){
                 printf("[Value_dup]: Value_Integer_alloc error\n");
-                abort();
-            }
-            break;
-        case Value_Leftvalue:
-            new_value = (struct Value *)Value_Leftvalue_alloc(strdup(((struct Value_Leftvalue *)value)->name));
-            if(new_value == NULL){
-                printf("[Value_dup]: Value_Leftvalue_alloc error\n");
                 abort();
             }
             break;
@@ -124,6 +120,19 @@ static struct Value *Value_dup(struct Value *value){
 
 static struct Value *Value_reduce(struct Value *exp){
     switch (exp->type) {
+        case Value_call:;
+            void **objp = NULL;
+            dyn_list_for_each(&((struct Value_call *)exp)->param_list, objp){
+                struct Value *param_exp = (struct Value *)(*objp);
+                param_exp = Value_reduce(param_exp);
+                (*(struct Value **)objp) = param_exp;
+                assert(param_exp);
+            }
+            ((struct Value_call *)exp)->func = symbol_list_find_func(((struct Value_call *)exp)->func_name);
+            if(((struct Value_call *)exp)->func == NULL){
+                printf("[%s]: symbol_list_find_func error\n", __func__);
+                abort();
+            }
         case Value_Integer:
             return exp;
         case Value_Leftvalue:;
@@ -254,8 +263,10 @@ static int reduce_stmt(struct Stmt *Stmt, void **objp, struct while_block **pwhi
             assign->lvalue = Value_reduce(assign->lvalue);
             assert(assign->lvalue->type == Value_Leftvalue);
         case Statement_return:
-            Stmt->use_value = Value_reduce(Stmt->use_value);
-            assert(Stmt->use_value);
+            if(Stmt->use_value){
+                Stmt->use_value = Value_reduce(Stmt->use_value);
+                assert(Stmt->use_value);
+            }
             break;
         default:
             printf("Unsupport type error\n");
@@ -278,19 +289,93 @@ static int reduce_block(struct Block *block, struct while_block **pwhile_block){
 }
 
 static int reduce_funcdef(struct FuncDef *funcdef){
-    int ret = symbol_list_append_func(funcdef, funcdef->ident);
+    int ret = symbol_list_append_func(funcdef, funcdef->name);
     if(ret != 0){
         printf("[%s]: symbol_list_append_func error\n", __func__);
         abort();
     }
+    void **objp = NULL;
+    dyn_list_for_each(&funcdef->parameter, objp){
+        struct parameter *parameter = (struct parameter *)(*objp);
+        struct Value_Leftvalue *lvalue = Value_Leftvalue_alloc(strdup(parameter->name));
+        parameter->var = (struct Variable *)Variable_with_init_alloc(strdup(parameter->name), (struct BaseAST *)lvalue);
+        parameter->var->repeat = symbol_list_append_value(parameter->var, parameter->name);
+        if(parameter->var->repeat != 0){
+            printf("[%s]: symbol_list_append_value error\n", __func__);
+            abort();
+        }
+        lvalue->var = parameter->var;
+    }
+    if(!funcdef->block)
+        return 0;
     struct while_block *while_block = NULL;
     return reduce_block(funcdef->block, &while_block);
+}
+
+int append_lib_func(struct BaseAST *CompUnit){
+    int ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_i32_alloc(), 
+                                strdup("getint"), NULL, NULL));
+    assert(!ret);
+    ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_i32_alloc(), 
+                                strdup("getch"), NULL, NULL));
+    assert(!ret);
+    dynamic_list_t *getarray_param_list = malloc(sizeof(dynamic_list_t));
+    if(getarray_param_list == NULL){
+        printf("[%s]: malloc error\n", __func__);
+        abort();
+    }
+    dyn_list_init(getarray_param_list);
+    dyn_list_push_linear(getarray_param_list, parameter_alloc((struct BaseAST *)FuncType_point_alloc((struct BaseAST *)FuncType_i32_alloc()), strdup("a")), 1);
+    ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_i32_alloc(), 
+                                strdup("getarray"), getarray_param_list, NULL));
+    assert(!ret);
+    dynamic_list_t *putint_param_list = malloc(sizeof(dynamic_list_t));
+    if(putint_param_list == NULL){
+        printf("[%s]: malloc error\n", __func__);
+        abort();
+    }
+    dyn_list_init(putint_param_list);
+    dyn_list_push_linear(putint_param_list, parameter_alloc((struct BaseAST *)FuncType_i32_alloc(), strdup("a")), 1);
+    ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_void_alloc(), 
+                                strdup("putint"), putint_param_list, NULL));
+    assert(!ret);
+    dynamic_list_t *putch_param_list = malloc(sizeof(dynamic_list_t));
+    if(putch_param_list == NULL){
+        printf("[%s]: malloc error\n", __func__);
+        abort();
+    }
+    dyn_list_init(putch_param_list);
+    dyn_list_push_linear(putch_param_list, parameter_alloc((struct BaseAST *)FuncType_i32_alloc(), strdup("a")), 1);
+    ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_void_alloc(), 
+                                strdup("putch"), putch_param_list, NULL));
+    assert(!ret);
+    dynamic_list_t *putarray_param_list = malloc(sizeof(dynamic_list_t));
+    if(putarray_param_list == NULL){
+        printf("[%s]: malloc error\n", __func__);
+        abort();
+    }
+    dyn_list_init(putarray_param_list);
+    dyn_list_push_linear(putarray_param_list, parameter_alloc((struct BaseAST *)FuncType_i32_alloc(), strdup("n")), 1);
+    dyn_list_push_linear(putarray_param_list, parameter_alloc((struct BaseAST *)FuncType_point_alloc((struct BaseAST *)FuncType_i32_alloc()), strdup("a")), 1);
+    ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_void_alloc(), 
+                                strdup("putarray"), putarray_param_list, NULL));
+    assert(!ret);
+    ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_void_alloc(), 
+                                strdup("starttime"), NULL, NULL));
+    assert(!ret);
+    ret = CompUnit_append_func(CompUnit, (struct BaseAST *)FuncDef_alloc((struct BaseAST *)FuncType_void_alloc(), 
+                                strdup("stoptime"), NULL, NULL));
+    assert(!ret);
+    return 0;
 }
 
 int reduce_ast(struct BaseAST *ast){
     struct CompUnitAST *CompUnit = (struct CompUnitAST *)ast;
     symbol_list_init();
     void **objp = NULL;
+    dyn_list_for_each(&CompUnit->global_value, objp){
+        abort();
+    }
     dyn_list_for_each(&CompUnit->funcdef, objp){
         struct FuncDef *funcdef = (struct FuncDef *)(*objp);
         int ret = reduce_funcdef(funcdef);
@@ -301,14 +386,6 @@ int reduce_ast(struct BaseAST *ast){
     }
     symbol_list_del();
     return 0;
-}
-
-static const char *koopa_type_str(char *type){
-    if(strcmp(type, "int") == 0)
-        return "i32";
-    fprintf(stderr, "Unkown type: %s\n", type);
-    assert(0);
-    return NULL;
 }
 
 const char *op2str(Value_op_type_enum_t op){
@@ -333,6 +410,55 @@ const char *op2str(Value_op_type_enum_t op){
         _op2str(sar),
     };
     return op2str_table[op];
+}
+
+static int Value_call_dump_koopa_text(struct BaseAST *self, FILE *outfile){
+    struct Value_call *value = (struct Value_call *)self;
+    assert(value->func->parameter.len == value->param_list.len);
+    void **objp = NULL;
+    dyn_list_for_each(&value->param_list, objp){
+        struct Value *param_value = (struct Value *)(*objp);
+        if(param_value->type != Value_Integer){
+            int ret = param_value->base.dump_koopa_text((struct BaseAST *)param_value, outfile);
+            if(ret != 0){
+                printf("[%s]: param_value->base.dump_koopa_text error\n", __func__);
+                abort();
+            }
+        }
+    }
+    dump_indent(outfile, 2); 
+    if((value->func->type->type != type_void) && (!value->base.name)){
+        value->base.name = get_temp_name();
+        fprintf(outfile, "%s = ", value->base.name);
+    }
+    fprintf(outfile, "call @%s(", value->func_name);
+    int dot_cnt = 0;
+    dyn_list_for_each(&value->param_list, objp){
+        struct Value *param_value = (struct Value *)(*objp);
+        if(dot_cnt != 0)
+            fprintf(outfile, ", ");
+        if(param_value->type != Value_Integer)
+            fprintf(outfile, "%s", param_value->name);
+        else
+            fprintf(outfile, "%d", ((struct Value_Integer *)param_value)->integer);
+        dot_cnt++;
+    }
+    fprintf(outfile, ")\n");
+    return 0;
+}
+
+static void Value_call_free(struct BaseAST *self){
+    struct Value_call *value = (struct Value_call *)self;
+    if(value->base.name)
+        free((void *)value->base.name);
+    free((void *)value->func_name);
+    void **objp = NULL;
+    dyn_list_for_each(&value->param_list, objp){
+        struct Value *param_value = (struct Value *)(*objp);
+        param_value->base.free((struct BaseAST *)param_value);
+    }
+    dyn_list_del(&value->param_list);
+    free(value);
 }
 
 static int Value_Integer_dump_koopa_text(struct BaseAST *self, FILE *outfile){
@@ -384,18 +510,18 @@ static int Value_logic_operation_dump_koopa_text(struct BaseAST *self, FILE *out
     value->left->base.dump_koopa_text((struct BaseAST *)value->left, outfile);
     dump_indent(outfile, 2);
     if(value->op_type == Value_op_logic_and){
-        fprintf(outfile, "%%logic_and_result_%d = alloc i32", logic_index);
+        fprintf(outfile, "%%logic_and_result_%d = alloc i32\n", logic_index);
         dump_indent(outfile, 2);
-        fprintf(outfile, "store 0, %%logic_and_result_%d", logic_index);
+        fprintf(outfile, "store 0, %%logic_and_result_%d\n", logic_index);
         dump_indent(outfile, 2);
         fprintf(outfile, "br %s, %%logic_and_%d, %%logic_and_end_%d\n", value->left->name, logic_index, logic_index);
         dump_indent(outfile, 1);
         fprintf(outfile, "%%logic_and_%d:\n", logic_index);
     }
     else{
-        fprintf(outfile, "%%logic_or_result_%d = alloc i32", logic_index);
+        fprintf(outfile, "%%logic_or_result_%d = alloc i32\n", logic_index);
         dump_indent(outfile, 2);
-        fprintf(outfile, "store 1, %%logic_or_result_%d", logic_index);
+        fprintf(outfile, "store 1, %%logic_or_result_%d\n", logic_index);
         dump_indent(outfile, 2);
         fprintf(outfile, "br %s, %%logic_or_end_%d, %%logic_or_%d\n", value->left->name, logic_index, logic_index);
         dump_indent(outfile, 1);
@@ -431,9 +557,9 @@ static int Value_logic_operation_dump_koopa_text(struct BaseAST *self, FILE *out
         fprintf(outfile, "%%logic_or_end_%d:\n", logic_index);
     dump_indent(outfile, 2);
     if(value->op_type == Value_op_logic_and)
-        fprintf(outfile, "%s = load %%logic_and_result_%d", value->base.name, logic_index);
+        fprintf(outfile, "%s = load %%logic_and_result_%d\n", value->base.name, logic_index);
     else
-        fprintf(outfile, "%s = load %%logic_or_result_%d", value->base.name, logic_index);
+        fprintf(outfile, "%s = load %%logic_or_result_%d\n", value->base.name, logic_index);
     return 0;
 }
 
@@ -454,6 +580,7 @@ static int Value_operation_dump_koopa_text(struct BaseAST *self, FILE *outfile){
         case Value_Integer:
             fprintf(outfile, "%d, ", ((struct Value_Integer *)value->left)->integer);
             break;
+        case Value_call:
         case Value_Leftvalue:
         case Value_operation:
             fprintf(outfile, "%s, ", value->left->name);
@@ -466,6 +593,7 @@ static int Value_operation_dump_koopa_text(struct BaseAST *self, FILE *outfile){
         case Value_Integer:
             fprintf(outfile, "%d\n", ((struct Value_Integer *)value->right)->integer);
             break;
+        case Value_call:
         case Value_Leftvalue:
         case Value_operation:
             fprintf(outfile, "%s\n", value->right->name);
@@ -514,6 +642,7 @@ static int Variable_with_init_dump_koopa_text(struct BaseAST *self, FILE *outfil
             dump_indent(outfile, 2); fprintf(outfile, "store %s, @%s_%d\n", name, var->base.name, var->base.repeat);
             free((void *)name);
             break;
+        case Value_call:
         case Value_operation:
             var->init_value->base.dump_koopa_text((struct BaseAST *)var->init_value, outfile);
             dump_indent(outfile, 2); fprintf(outfile, "store %s, @%s_%d\n", var->init_value->name, var->base.name, var->base.repeat);
@@ -546,10 +675,15 @@ static int Stmt_dump_koopa_text(struct BaseAST *self, FILE *outfile){
         Stmt->use_value->base.dump_koopa_text((struct BaseAST *)Stmt->use_value, outfile);
         return 0;
     }
+    if(Stmt->use_value == NULL){
+        dump_indent(outfile, 2); fprintf(outfile, "ret\n");
+        return 1;
+    }
     switch (Stmt->use_value->type) {
         case Value_Integer:
             dump_indent(outfile, 2); fprintf(outfile, "ret %d\n", ((struct Value_Integer *)Stmt->use_value)->integer);
             break;
+        case Value_call:
         case Value_Leftvalue:
         case Value_operation:
             Stmt->use_value->base.dump_koopa_text((struct BaseAST *)Stmt->use_value, outfile);
@@ -578,6 +712,7 @@ static int assign_dump_koopa_text(struct BaseAST *self, FILE *outfile){
                         ((struct Value_Integer *)assign->base.use_value)->integer, assign->lvalue->name, 
                         ((struct Value_Leftvalue *)assign->lvalue)->var->repeat);
             break;
+        case Value_call:
         case Value_Leftvalue:
         case Value_operation:
             assign->base.use_value->base.dump_koopa_text((struct BaseAST *)assign->base.use_value, outfile);
@@ -802,31 +937,114 @@ static void Block_free(struct BaseAST *self){
 
 static int FuncType_dump_koopa_text(struct BaseAST *self, FILE *outfile){
     struct FuncType *FuncType = (struct FuncType *)self;
-    fprintf(outfile, "%s", koopa_type_str(FuncType->type));
+    if(FuncType->type == type_i32)
+        fprintf(outfile, "i32");
+    else
+        abort();
     return 0;
 }
 
 static void FuncType_free(struct BaseAST *self){
     struct FuncType *FuncType = (struct FuncType *)self;
-    free(FuncType->type);
     free(FuncType);
+}
+
+static int FuncType_point_dump_koopa_text(struct BaseAST *self, FILE *outfile){
+    struct FuncType *FuncType = (struct FuncType *)self;
+    assert(FuncType->type == type_point);
+    fprintf(outfile, "*");
+    FuncType->data.point.sub_type->base.dump_koopa_text((struct BaseAST *)FuncType->data.point.sub_type, outfile);
+    return 0;
+}
+
+static void FuncType_point_free(struct BaseAST *self){
+    struct FuncType *FuncType = (struct FuncType *)self;
+    FuncType->data.point.sub_type->base.free((struct BaseAST *)FuncType->data.point.sub_type);
+    free(FuncType);
+}
+
+static int parameter_dump_koopa_text(struct BaseAST *self, FILE *outfile){
+    struct parameter *parameter = (struct parameter *)self;
+    fprintf(outfile, "@%s: ", parameter->name);
+    int ret = parameter->type->base.dump_koopa_text((struct BaseAST *)parameter->type, outfile);
+    if(ret != 0){
+        printf("[%s]: parameter->type->base.dump_koopa_text\n", __func__);
+        abort();
+    }
+    return 0;
+}
+
+static void parameter_free(struct BaseAST *self){
+    struct parameter *parameter = (struct parameter *)self;
+    parameter->type->base.free((struct BaseAST *)parameter->type);
+    parameter->var->base.free((struct BaseAST *)parameter->var);
+    free(parameter->name);
+    free(parameter);
 }
 
 static int FuncDef_dump_koopa_text(struct BaseAST *self, FILE *outfile){
     struct FuncDef *FuncDef = (struct FuncDef *)self;
     temp_index_clear();
-    fprintf(outfile, "fun @%s(): ", FuncDef->ident);
-    int ret = FuncDef->type->base.dump_koopa_text((struct BaseAST *)FuncDef->type, outfile);
-    if(ret != 0){
-        printf("[%s]: FuncDef->type->base.dump_koopa_text\n", __func__);
-        abort();
+    if(!FuncDef->block)
+        fprintf(outfile, "decl @%s(", FuncDef->name);
+    else
+        fprintf(outfile, "fun @%s(", FuncDef->name);
+    void **objp = NULL;
+    int dot_cnt = 0;
+    dyn_list_for_each(&FuncDef->parameter, objp){
+        struct parameter *param = (struct parameter *)(*objp);
+        if(dot_cnt != 0)
+            fprintf(outfile, ", ");
+        int ret = 0;
+        if(FuncDef->block)
+            param->base.dump_koopa_text((struct BaseAST *)param, outfile);
+        else
+            param->type->base.dump_koopa_text((struct BaseAST *)param->type, outfile);
+        if(ret != 0){
+            printf("[%s]: FuncDef->parameter->base.dump_koopa_text\n", __func__);
+            abort();
+        }
+        dot_cnt++;
     }
-    fprintf(outfile, "{\n");
+    fprintf(outfile, ")");
+    if(FuncDef->type->type != type_void){
+        fprintf(outfile, ": ");
+        int ret = FuncDef->type->base.dump_koopa_text((struct BaseAST *)FuncDef->type, outfile);
+        if(ret != 0){
+            printf("[%s]: FuncDef->type->base.dump_koopa_text\n", __func__);
+            abort();
+        }
+    }
+    if(!FuncDef->block){
+        fprintf(outfile, "\n");
+        return 0;
+    }
+    fprintf(outfile, " {\n");
     dump_indent(outfile, 1); fprintf(outfile, "%%entry:\n");
-    ret = FuncDef->block->base.dump_koopa_text((struct BaseAST *)FuncDef->block, outfile);
+    dyn_list_for_each(&FuncDef->parameter, objp){
+        struct parameter *param = (struct parameter *)(*objp);
+        dump_indent(outfile, 2); fprintf(outfile, "@%s_0 = alloc ", param->name);
+        int ret = FuncDef->type->base.dump_koopa_text((struct BaseAST *)FuncDef->type, outfile);
+        fprintf(outfile, "\n");
+        if(ret != 0){
+            printf("[%s]: FuncDef->type->base.dump_koopa_text\n", __func__);
+            abort();
+        }
+        dump_indent(outfile, 2); fprintf(outfile, "store @%s, @%s_0\n", param->name, param->name);
+    }
+    int ret = FuncDef->block->base.dump_koopa_text((struct BaseAST *)FuncDef->block, outfile);
     if(ret < 0){
         printf("[%s]: FuncDef->block->base.dump_koopa_text error\n", __func__);
         abort();
+    }
+    if(FuncDef->type->type != type_void){
+        if(ret == 0){
+            printf("Error: func %s need reurn but not return\n", FuncDef->name);
+            abort();
+        }
+    }
+    else if(ret == 0){
+        dump_indent(outfile, 2); fprintf(outfile, "ret\n");
     }
     fprintf(outfile, "}\n");
     return 0;
@@ -835,8 +1053,15 @@ static int FuncDef_dump_koopa_text(struct BaseAST *self, FILE *outfile){
 static void FuncDef_free(struct BaseAST *self){
     struct FuncDef *FuncDef = (struct FuncDef *)self;
     FuncDef->type->base.free((struct BaseAST *)FuncDef->type);
-    free(FuncDef->ident);
-    FuncDef->block->base.free((struct BaseAST *)FuncDef->block);
+    free(FuncDef->name);
+    void **objp = NULL;
+    dyn_list_for_each(&FuncDef->parameter, objp){
+        struct parameter *param = (struct parameter *)(*objp);
+        param->base.free((struct BaseAST *)param);
+    }
+    dyn_list_del(&FuncDef->parameter);
+    if(FuncDef->block)
+        FuncDef->block->base.free((struct BaseAST *)FuncDef->block);
     free(FuncDef);
 }
 
@@ -856,13 +1081,36 @@ static int CompUnit_dump_koopa_text(struct BaseAST *self, FILE *outfile){
 
 static void CompUnit_free(struct BaseAST *self){
     struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
-    void **FuncDef_objp = NULL;
-    dyn_list_for_each(&CompUnitAST->funcdef, FuncDef_objp){
-        struct FuncDef *funcdef = (struct FuncDef *)(*FuncDef_objp);
+    void **objp = NULL;
+    dyn_list_for_each(&CompUnitAST->global_value, objp){
+        struct Variable *global_var = (struct Variable *)(*objp);
+        global_var->base.free((struct BaseAST *)global_var);
+    }
+    dyn_list_del(&CompUnitAST->global_value);
+    dyn_list_for_each(&CompUnitAST->funcdef, objp){
+        struct FuncDef *funcdef = (struct FuncDef *)(*objp);
         funcdef->base.free((struct BaseAST *)funcdef);
     }
     dyn_list_del(&CompUnitAST->funcdef);
     free(CompUnitAST);
+}
+
+struct Value_call *Value_call_alloc(const char *func_name, dynamic_list_t *param_list){
+    struct Value_call *Value = malloc(sizeof(struct Value_call));
+    if(Value == NULL)
+        return NULL;
+    Value->base.base.dump_koopa_text = Value_call_dump_koopa_text;
+    Value->base.base.free   = Value_call_free;
+    Value->base.type        = Value_call;
+    Value->base.name        = NULL;
+    Value->func_name        = func_name;
+    if(param_list){
+        Value->param_list = (*param_list);
+        free(param_list);
+    }else{
+        dyn_list_init(&Value->param_list);
+    }
+    return Value;
 }
 
 struct Value_Integer *Value_Integer_alloc(int int_const){
@@ -1074,35 +1322,90 @@ int Block_append_Stmt(struct BaseAST *self, struct BaseAST *stmt){
     return 0;
 }
 
-struct FuncType *FuncType_alloc(char *type){
+struct FuncType *FuncType_i32_alloc(void){
     struct FuncType *FuncType = malloc(sizeof(struct FuncType));
     if(FuncType == NULL)
         return NULL;
     FuncType->base.dump_koopa_text = FuncType_dump_koopa_text;
     FuncType->base.free = FuncType_free;
-    FuncType->type      = type;
+    FuncType->type      = type_i32;
     return FuncType;
 }
 
-struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *ident, struct BaseAST *block){
+struct FuncType *FuncType_void_alloc(void){
+    struct FuncType *FuncType = malloc(sizeof(struct FuncType));
+    if(FuncType == NULL)
+        return NULL;
+    FuncType->base.dump_koopa_text = FuncType_dump_koopa_text;
+    FuncType->base.free = FuncType_free;
+    FuncType->type      = type_void;
+    return FuncType;
+}
+
+struct FuncType *FuncType_point_alloc(struct BaseAST *sub_type){
+    struct FuncType *FuncType = malloc(sizeof(struct FuncType));
+    if(FuncType == NULL)
+        return NULL;
+    FuncType->base.dump_koopa_text = FuncType_point_dump_koopa_text;
+    FuncType->base.free = FuncType_point_free;
+    FuncType->type      = type_point;
+    FuncType->data.point.sub_type = (struct FuncType *)sub_type;
+    return FuncType;
+}
+
+struct parameter *parameter_alloc(struct BaseAST *type, char *name){
+    struct parameter *parameter = malloc(sizeof(struct parameter));
+    if(parameter == NULL)
+        return NULL;
+    parameter->base.dump_koopa_text = parameter_dump_koopa_text;
+    parameter->base.free = parameter_free;
+    parameter->type      = (struct FuncType *)type;
+    parameter->name      = name;
+    return parameter;
+}
+
+struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *name, dynamic_list_t *param_list, struct BaseAST *block){
     struct FuncDef *FuncDef = malloc(sizeof(struct FuncDef));
     if(FuncDef == NULL)
         return NULL;
     FuncDef->base.dump_koopa_text = FuncDef_dump_koopa_text;
     FuncDef->base.free = FuncDef_free;
-    FuncDef->block     = (struct Block *)block;
     FuncDef->type      = (struct FuncType *)functype;
-    FuncDef->ident     = ident;
+    FuncDef->name      = name;
+    if(param_list){
+        FuncDef->parameter = (*param_list);
+        free(param_list);
+    }else{
+        dyn_list_init(&FuncDef->parameter);
+    }
+    FuncDef->block     = (struct Block *)block;
     return FuncDef;
 }
 
-struct CompUnitAST *CompUnit_alloc(struct BaseAST *funcdef){
+struct CompUnitAST *CompUnit_alloc(void){
     struct CompUnitAST *CompUnitAST = malloc(sizeof(struct CompUnitAST));
     if(CompUnitAST == NULL)
         return NULL;
     CompUnitAST->base.dump_koopa_text = CompUnit_dump_koopa_text;
     CompUnitAST->base.free = CompUnit_free;
+    dyn_list_init(&CompUnitAST->global_value);
     dyn_list_init(&CompUnitAST->funcdef);
-    dyn_list_push_linear(&CompUnitAST->funcdef, funcdef, 1);
     return CompUnitAST;
+}
+
+int CompUnit_append_decl(struct BaseAST *self, dynamic_list_t *decl_list){
+    struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
+    void **objp = NULL;
+    dyn_list_for_each(decl_list, objp){
+        dyn_list_push_linear(&CompUnitAST->global_value, (*objp), 1);
+    }
+    dyn_list_del(decl_list);
+    free(decl_list);
+    return 0;
+}
+
+int CompUnit_append_func(struct BaseAST *self, struct BaseAST *func){
+    struct CompUnitAST *CompUnitAST = (struct CompUnitAST *)self;
+    dyn_list_push_linear(&CompUnitAST->funcdef, func, 1);
+    return 0;
 }
