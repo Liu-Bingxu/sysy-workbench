@@ -78,11 +78,17 @@ struct Koopa_Integer{
     int32_t value;
 };
 
+struct Koopa_aggregate {
+    dynamic_list_t sub_list;
+};
+
 struct Koopa_alloc{
+    struct Koopa_type *type;
     int repeat;
 };
 
 struct Koopa_global_alloc{
+    struct Koopa_type *type;
     struct Koopa_Value *init;
 };
 
@@ -94,6 +100,18 @@ struct Koopa_store{
     struct Koopa_Value *dest;
     struct Koopa_Value *value;
     enum Koopa_Value_kind store_kind;
+};
+
+struct Koopa_getptr {
+    struct Koopa_Value *src;
+    struct Koopa_Value *index;
+    enum Koopa_Value_kind index_kind;
+};
+
+struct Koopa_getelemptr {
+    struct Koopa_Value *src;
+    struct Koopa_Value *index;
+    enum Koopa_Value_kind index_kind;
 };
 
 struct Koopa_Operation{
@@ -117,6 +135,7 @@ struct Koopa_Jump{
 struct Koopa_Call{
     struct Koopa_Function *call_func;
     dynamic_list_t         paramter_list;
+    dynamic_list_t         paramter_kind_list;
 };
 
 struct Koopa_Return{
@@ -129,11 +148,14 @@ struct Koopa_Value{
     const char            *name;
     union{
         struct Koopa_Integer Integer;
+        struct Koopa_aggregate aggregate;
         struct Koopa_alloc alloc;
         struct Koopa_global_alloc global_alloc;
         struct Koopa_Operation Operation;
         struct Koopa_load load;
         struct Koopa_store store;
+        struct Koopa_getptr getptr;
+        struct Koopa_getelemptr getelemptr;
         struct Koopa_Branch branch;
         struct Koopa_Jump jump;
         struct Koopa_Call call;

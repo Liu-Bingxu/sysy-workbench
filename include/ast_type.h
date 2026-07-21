@@ -27,12 +27,14 @@ typedef enum Variable_type_enum{
     Variable_constant,                  // 带初始化的常量（常量必须初始化，并且常量必须能在编译时被计算出来）
     Global_Variable_normal,             // 全局不带初始化的变量
     Global_Variable_normal_with_init,   // 全局带初始化的变量
+    Global_Variable_constant,           // 带初始化的常量（常量必须初始化，并且常量必须能在编译时被计算出来）
 }Variable_type_enum_t;
 
 struct Variable{
     struct BaseAST          base;
     Statement_type_enum_t   Statement_type;
     Variable_type_enum_t    type;
+    struct FuncType         *var_type;
     const char              *name;
     int                     repeat;
 };
@@ -47,6 +49,7 @@ typedef enum Value_type_enum{
     Value_Integer,
     Value_Leftvalue,
     Value_operation,
+    Value_mutil_value,
 }Value_type_enum_t;
 
 typedef enum Value_op_type_enum{
@@ -93,6 +96,7 @@ struct Value_Integer{
 struct Value_Leftvalue{
     struct Value     base;
     const char      *name;
+    dynamic_list_t  *nd_index;
     struct Variable *var;
 };
 
@@ -101,6 +105,12 @@ struct Value_operation{
     Value_op_type_enum_t    op_type;
     struct Value           *left;
     struct Value           *right;
+};
+
+struct Value_mutil_value{
+    struct Value                base;
+    dynamic_list_t              *value_list;
+    struct Variable_with_init   *var_decl;
 };
 
 struct Break{
@@ -151,6 +161,7 @@ typedef enum type_enum{
     type_i32,
     type_void,
     type_point,
+    type_array,
 }type_enum_t;
 
 struct FuncType{
@@ -160,6 +171,10 @@ struct FuncType{
         struct {
             struct FuncType *sub_type;
         }point;
+        struct {
+            struct FuncType *sub_type;
+            struct Value    *len;
+        }array;
     }data;
 };
 
@@ -191,12 +206,13 @@ int reduce_ast(struct BaseAST *ast);
 
 struct Value_call *Value_call_alloc(const char *func_name, dynamic_list_t *param_list);
 struct Value_Integer *Value_Integer_alloc(int int_const);
-struct Value_Leftvalue *Value_Leftvalue_alloc(const char *name);
+struct Value_Leftvalue *Value_Leftvalue_alloc(const char *name, dynamic_list_t *nd_index);
 struct Value_operation *Value_operation_alloc(struct BaseAST *left, struct BaseAST *right, Value_op_type_enum_t op);
+struct Value_mutil_value *Value_mutil_value_alloc(dynamic_list_t *value_list);
 
-struct Variable *Variable_alloc(const char *name);
-struct Variable_with_init *Variable_with_init_alloc(const char *name, struct BaseAST *exp);
-struct Variable_with_init *Variable_constant_alloc(const char *name, struct BaseAST *exp);
+struct Variable *Variable_alloc(const char *name, dynamic_list_t *exp);
+struct Variable_with_init *Variable_with_init_alloc(const char *name, dynamic_list_t *exp, struct BaseAST *initval);
+struct Variable_with_init *Variable_constant_alloc(const char *name, dynamic_list_t *exp, struct BaseAST *initval);
 
 struct Stmt *Stmt_exp_alloc(struct BaseAST *value);
 struct Stmt *Stmt_return_alloc(struct BaseAST *value);
@@ -216,8 +232,9 @@ int           Block_append_Stmt(struct BaseAST *self, struct BaseAST *stmt);
 struct FuncType *FuncType_i32_alloc(void);
 struct FuncType *FuncType_void_alloc(void);
 struct FuncType *FuncType_point_alloc(struct BaseAST *sub_type);
+struct FuncType *FuncType_array_alloc(struct BaseAST *sub_type, struct BaseAST *len);
 
-struct parameter *parameter_alloc(struct BaseAST *type, char *name);
+struct parameter *parameter_alloc(struct BaseAST *type, char *name, dynamic_list_t *exp, uint8_t point_flag);
 
 struct FuncDef *FuncDef_alloc(struct BaseAST *functype, char *name, dynamic_list_t *param_list, struct BaseAST *block);
 struct CompUnitAST *CompUnit_alloc(void);

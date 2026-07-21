@@ -12,6 +12,8 @@ void koopa_raw_destory(const koopa_raw_program_t *raw);
 
 koopa_error_code_t koopa_raw_dump(const koopa_raw_program_t *raw, FILE *outfile);
 
+const char *value_kind2str(koopa_raw_value_kind_t kind);
+
 void koopa_raw_dump_debug(const koopa_raw_program_t *raw, FILE *outfile);
 
 #endif //KOOPA_RAW

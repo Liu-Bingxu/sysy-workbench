@@ -62,8 +62,8 @@ void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
     switch (mode) {
         case out_koopa:
             raw_program = koopa_generate_ast_to_raw(ast);
-            // riscv_asm_dump_file(&raw_program, fp);
-            koopa_raw_dump_debug(&raw_program, fp);
+            riscv_asm_dump_file(&raw_program, fp);
+            // koopa_raw_dump_debug(&raw_program, fp);
             koopa_raw_destory(&raw_program);
             return;
         case out_ast:

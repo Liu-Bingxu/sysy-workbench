@@ -286,6 +286,25 @@ const char *get_temp_name(void){
     return name;
 }
 
+const char *get_named_name(const char *prefix, uint32_t index){
+    int n = snprintf(NULL, 0, "@%s_%d", prefix, index);
+    if(n < 0){
+        printf("[%s]: first snprintf error\n", __func__);
+        abort();
+    }
+    char *str = malloc((size_t)n +1);
+    if(str == NULL){
+        printf("[%s]: malloc error\n", __func__);
+        abort();
+    }
+    int new_n = snprintf(str, (size_t)n +1, "@%s_%d", prefix, index);
+    if(new_n != n){
+        printf("[%s]: second snprintf error\n", __func__);
+        abort();
+    }
+    return str;
+}
+
 const char *get_bb_name(const char *prefix, uint32_t index){
     int n = snprintf(NULL, 0, "%%%s_%d", prefix, index);
     if(n < 0){

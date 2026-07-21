@@ -53,6 +53,8 @@ void yyerror(struct BaseAST **ast, const char *s);
 %token <str_val> IDENT
 %token <int_val> INT_CONST
 
+%define parse.error verbose
+
 %left OR
 %left AND
 %left '|'
@@ -68,13 +70,15 @@ void yyerror(struct BaseAST **ast, const char *s);
 // 非终结符的类型定义
 %type <ast_val> FuncDef Block Stmt Number CompUnit
 %type <ast_val> Exp PrimaryExp UnaryExp MulExp AddExp RelExp EqExp LogicExp // lv3：运算符
-%type <ast_val> ConstDecl_one VarDecl_one BlockItem LVal // lv4：变量和常量
+%type <ast_val> BlockItem LVal // lv4：变量和常量
 %type <list_val> Decl ConstDecl VarDecl // lv4：变量和常量
 %type <ast_val> sub_block // lv5：子语句块
 %type <ast_val> if_else_block // lv6：if语句块
 %type <ast_val> while_block // lv7：while语句块
-%type <ast_val> FuncFParam BType // lv7：全局变量和函数
-%type <list_val> FuncFParams FuncRParams // lv7：全局变量和函数
+%type <ast_val> FuncFParam BType // lv8：全局变量和函数
+%type <list_val> FuncFParams FuncRParams // lv8：全局变量和函数
+%type <ast_val> InitVal // lv9：数组
+%type <list_val> mutil_val_left n_dimension // lv9：数组
 
 %%
 
@@ -178,7 +182,19 @@ FuncFParams: FuncFParam {
 }
 
 FuncFParam: BType IDENT {
-    struct parameter *parameter = parameter_alloc($1, $2);
+    struct parameter *parameter = parameter_alloc($1, $2, NULL, 0);
+    if(parameter == NULL)
+        yyerror(NULL, "[FuncFParam]: memory not enough");
+    $$ = (struct BaseAST *)parameter;
+}
+    | BType IDENT '[' ']' {
+    struct parameter *parameter = parameter_alloc($1, $2, NULL, 1);
+    if(parameter == NULL)
+        yyerror(NULL, "[FuncFParam]: memory not enough");
+    $$ = (struct BaseAST *)parameter;
+}
+    | BType IDENT '[' ']' n_dimension {
+    struct parameter *parameter = parameter_alloc($1, $2, $5, 1);
     if(parameter == NULL)
         yyerror(NULL, "[FuncFParam]: memory not enough");
     $$ = (struct BaseAST *)parameter;
@@ -235,69 +251,172 @@ BlockItem: Decl {
 Decl: ConstDecl ';'{ $$ = $1; };
     |   VarDecl ';'{ $$ = $1; };
 
-ConstDecl: ConstDecl_one{
+ConstDecl: CONST BType IDENT '=' InitVal {
+    struct BaseAST *btype = $2;
+    btype->free(btype);
+    struct Variable_with_init *constant = Variable_constant_alloc($3, NULL, $5);
+    if(constant == NULL)
+        yyerror(NULL, "[ConstDecl]: memory not enough");
     dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
     if(list == NULL)
         yyerror(NULL, "[ConstDecl]: memory not enough");
     dyn_list_init(list);
-    dyn_list_push_double(list, $1);
+    dyn_list_push_double(list, constant);
     $$ = list;
 }
-    | ConstDecl ',' IDENT '=' Exp {
-    struct Variable_with_init *constant = Variable_constant_alloc($3, $5);
+    | ConstDecl ',' IDENT '=' InitVal {
+    struct Variable_with_init *constant = Variable_constant_alloc($3, NULL, $5);
     if(constant == NULL)
         yyerror(NULL, "[ConstDecl]: memory not enough");
     dyn_list_push_double($1, constant);
     $$ = $1;
-};
+}
+    | CONST BType IDENT n_dimension '=' InitVal {
+    struct BaseAST *btype = $2;
+    btype->free(btype);
+    struct Variable_with_init *constant = Variable_constant_alloc($3, $4, $6);
+    if(constant == NULL)
+        yyerror(NULL, "[ConstDecl]: memory not enough");
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[ConstDecl]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, constant);
+    $$ = list;
+}
+    | ConstDecl ',' IDENT n_dimension '=' InitVal {
+    struct Variable_with_init *constant = Variable_constant_alloc($3, $4, $6);
+    if(constant == NULL)
+        yyerror(NULL, "[ConstDecl]: memory not enough");
+    dyn_list_push_double($1, constant);
+    $$ = $1;
+}
 
-VarDecl: VarDecl_one{
+VarDecl: BType IDENT{
+    struct BaseAST *btype = $1;
+    btype->free(btype);
+    struct Variable *var = Variable_alloc($2, NULL);
+    if(var == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_alloc error");
     dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
     if(list == NULL)
         yyerror(NULL, "[VarDecl]: memory not enough");
     dyn_list_init(list);
-    dyn_list_push_double(list, $1);
+    dyn_list_push_double(list, var);
+    $$ = list;
+}
+    | BType IDENT '=' InitVal {
+    struct BaseAST *btype = $1;
+    btype->free(btype);
+    struct Variable_with_init *var_init = Variable_with_init_alloc($2, NULL, $4);
+    if(var_init == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_with_init_alloc error");
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[VarDecl]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, var_init);
     $$ = list;
 }
     | VarDecl ',' IDENT {
-    struct Variable *var = Variable_alloc($3);
+    struct Variable *var = Variable_alloc($3, NULL);
     if(var == NULL)
         yyerror(NULL, "[VarDecl]: Variable_alloc error");
     dyn_list_push_double($1, var);
     $$ = $1;
 }
-    | VarDecl ',' IDENT '=' Exp {
-    struct Variable_with_init *var_init = Variable_with_init_alloc($3, $5);
+    | VarDecl ',' IDENT '=' InitVal {
+    struct Variable_with_init *var_init = Variable_with_init_alloc($3, NULL, $5);
+    if(var_init == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_with_init_alloc error");
+    dyn_list_push_double($1, var_init);
+    $$ = $1;
+}
+    | BType IDENT n_dimension {
+    struct BaseAST *btype = $1;
+    btype->free(btype);
+    struct Variable *var = Variable_alloc($2, $3);
+    if(var == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_alloc error");
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[VarDecl]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, var);
+    $$ = list;
+}
+    | BType IDENT n_dimension '=' InitVal {
+    struct BaseAST *btype = $1;
+    btype->free(btype);
+    struct Variable_with_init *var_init = Variable_with_init_alloc($2, $3, $5);
+    if(var_init == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_with_init_alloc error");
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[VarDecl]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, var_init);
+    $$ = list;
+}
+    | VarDecl ',' IDENT n_dimension {
+    struct Variable *var = Variable_alloc($3, $4);
+    if(var == NULL)
+        yyerror(NULL, "[VarDecl]: Variable_alloc error");
+    dyn_list_push_double($1, var);
+    $$ = $1;
+}
+    | VarDecl ',' IDENT n_dimension '=' InitVal {
+    struct Variable_with_init *var_init = Variable_with_init_alloc($3, $4, $6);
     if(var_init == NULL)
         yyerror(NULL, "[VarDecl]: Variable_with_init_alloc error");
     dyn_list_push_double($1, var_init);
     $$ = $1;
 }
 
-ConstDecl_one: CONST BType IDENT '=' Exp {
-    struct BaseAST *btype = $2;
-    btype->free(btype);
-    struct Variable_with_init *constant = Variable_constant_alloc($3, $5);
-    if(constant == NULL)
-        yyerror(NULL, "[ConstDecl_one]: memory not enough");
-    $$ = (struct BaseAST *)constant;
+n_dimension: '[' Exp ']' {
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[n_dimension]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, $2);
+    $$ = list;
+}
+    | n_dimension '[' Exp ']' {
+    dyn_list_push_double($1, $3);
+    $$ = $1;
 }
 
-VarDecl_one: BType IDENT{
-    struct BaseAST *btype = $1;
-    btype->free(btype);
-    struct Variable *var = Variable_alloc($2);
-    if(var == NULL)
-        yyerror(NULL, "[VarDecl_one]: Variable_alloc error");
-    $$ = (struct BaseAST *)var;
+InitVal: Exp {
+    $$ = $1;
 }
-    | BType IDENT '=' Exp {
-    struct BaseAST *btype = $1;
-    btype->free(btype);
-    struct Variable_with_init *var_init = Variable_with_init_alloc($2, $4);
-    if(var_init == NULL)
-        yyerror(NULL, "[VarDecl_one]: Variable_with_init_alloc error");
-    $$ = (struct BaseAST *)var_init;
+    | '{' mutil_val_left '}' {
+    struct Value_mutil_value *Value_mutil_value = Value_mutil_value_alloc($2);
+    if(Value_mutil_value == NULL)
+        yyerror(NULL, "[InitVal]: Value_mutil_value_alloc error");
+    $$ = (struct BaseAST *)Value_mutil_value;
+}
+    | '{' '}' {
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[VarDecl]: memory not enough");
+    dyn_list_init(list);
+    struct Value_mutil_value *Value_mutil_value = Value_mutil_value_alloc(list);
+    if(Value_mutil_value == NULL)
+        yyerror(NULL, "[InitVal]: Value_mutil_value_alloc error");
+    $$ = (struct BaseAST *)Value_mutil_value;
+}
+
+mutil_val_left: InitVal {
+    dynamic_list_t *list = malloc(sizeof(dynamic_list_t));
+    if(list == NULL)
+        yyerror(NULL, "[mutil_val_left]: memory not enough");
+    dyn_list_init(list);
+    dyn_list_push_double(list, $1);
+    $$ = list;
+}
+    | mutil_val_left ',' InitVal {
+    dyn_list_push_double($1, $3);
+    $$ = $1;
 }
 
 Stmt: LVal '=' Exp ';' {
@@ -389,7 +508,13 @@ PrimaryExp: Number{
 };
 
 LVal: IDENT {
-    struct Value_Leftvalue *Value_Leftvalue = Value_Leftvalue_alloc($1);
+    struct Value_Leftvalue *Value_Leftvalue = Value_Leftvalue_alloc($1, NULL);
+    if(Value_Leftvalue == NULL)
+        yyerror(NULL, "[LVal]: Value_Leftvalue_alloc error");
+    $$ = (struct BaseAST *)Value_Leftvalue;
+}
+    | IDENT n_dimension {
+    struct Value_Leftvalue *Value_Leftvalue = Value_Leftvalue_alloc($1, $2);
     if(Value_Leftvalue == NULL)
         yyerror(NULL, "[LVal]: Value_Leftvalue_alloc error");
     $$ = (struct BaseAST *)Value_Leftvalue;

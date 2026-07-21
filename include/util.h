@@ -62,6 +62,8 @@ void dump_indent(FILE *outfile, int indent);
 // 返回一个spintf(retstr, "%d", num)处理之后的retstr; 输出可以free掉
 const char *koopa_num2str(uint32_t num);
 
+const char *get_named_name(const char *prefix, uint32_t index);
+
 const char *get_bb_name(const char *prefix, uint32_t index);
 
 #define temp_symbol 1

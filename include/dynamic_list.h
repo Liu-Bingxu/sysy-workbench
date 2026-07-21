@@ -91,10 +91,15 @@ typedef struct{
 #define dyn_list_for_each(dyn_list, objectp)                                                    \
     for(objectp = (dyn_list)->list; objectp < ((dyn_list)->list + (dyn_list)->len); objectp++)  
 
+#define dyn_list_for_each_reverse(dyn_list, objectp)                                                    \
+    for(objectp = ((dyn_list)->list + (dyn_list)->len - 1); objectp >= (dyn_list)->list; objectp--)  
+
 #define dyn_list_del(dyn_list)  free((dyn_list)->list)
 
 #define dyn_list_get_value(dyn_list, index)  ({assert((dyn_list)->len > index); (dyn_list)->list[index];})
 
 #define dyn_list_has_value(dyn_list)  ((dyn_list)->len != 0)
+
+#define dyn_list_value_cnt(dyn_list)  ((dyn_list)->len)
 
 #endif //DYNAMIC_LIST
