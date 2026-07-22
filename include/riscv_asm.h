@@ -10,6 +10,6 @@ struct riscv_asm_stack_map{
     uint32_t            offset;
 };
 
-void riscv_asm_dump_file(const koopa_raw_program_t *Program, FILE *out_file);
+void riscv_asm_dump_file(const char *src_file_name, const koopa_raw_program_t *Program, FILE *out_file);
 
 #endif //RISCV_ASM

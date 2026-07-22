@@ -55,14 +55,14 @@ void output_koopa(struct BaseAST *ast, FILE *fp, enum output_mode mode){
     }
 }
 
-void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
+void output_riscv(const char *src_file_name, struct BaseAST *ast, FILE *fp, enum output_mode mode){
     FILE *tempfile = tmpfile();
     koopa_raw_program_t raw_program;
     struct Koopa_Program *Program = NULL;
     switch (mode) {
         case out_koopa:
             raw_program = koopa_generate_ast_to_raw(ast);
-            riscv_asm_dump_file(&raw_program, fp);
+            riscv_asm_dump_file(src_file_name, &raw_program, fp);
             // koopa_raw_dump_debug(&raw_program, fp);
             koopa_raw_destory(&raw_program);
             return;
@@ -92,8 +92,8 @@ void output_riscv(struct BaseAST *ast, FILE *fp, enum output_mode mode){
     koopa_raw_program_builder_t builder = koopa_new_raw_program_builder();
     raw_program = koopa_build_raw_program(builder, Koopa_Program);
     koopa_delete_program(Koopa_Program);
-    // riscv_asm_dump_file(&raw_program, fp);
-    koopa_raw_dump_debug(&raw_program, fp);
+    riscv_asm_dump_file(src_file_name, &raw_program, fp);
+    // koopa_raw_dump_debug(&raw_program, fp);
     koopa_delete_raw_program_builder(builder);
     return;
 }
@@ -158,7 +158,7 @@ int main(int argc, const char *argv[]) {
             output_koopa(ast, outfile, output_mode);
             break;
         case riscv:
-            output_riscv(ast, outfile, output_mode);
+            output_riscv(input, ast, outfile, output_mode);
             break;
         case perf:
         default:
