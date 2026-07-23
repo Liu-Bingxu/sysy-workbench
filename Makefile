@@ -74,10 +74,10 @@ CPPFLAGS = $(INC_FLAGS) -MMD -MP
 all:$(BUILD_DIR)/$(TARGET_EXEC)
 
 docker:
-	@docker run -it --rm --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
+	@docker run -it --rm -e TZ=Asia/Shanghai --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash
 
 test:
-	@docker run -it --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash /root/compiler/run.sh
+	@docker run -it --rm -e TZ=Asia/Shanghai -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev bash /root/compiler/run.sh
 
 gen_compile_commands:
 	@docker run --rm -v $(shell cygpath -m "$(TOP_DIR)"):/root/compiler maxxing/compiler-dev make -n all -C compiler > build.log
