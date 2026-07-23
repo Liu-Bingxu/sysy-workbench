@@ -422,7 +422,7 @@ static struct Koopa_Value *Koopa_parser_logic_value(struct Value_operation *valu
         struct Koopa_Value *store_inst = Koopa_gen_store_value(logic_alloc, normalize_value);
         dyn_list_push_linear(&(*now_block)->value_dyn_list, store_inst, 1);
     }else{
-        struct Koopa_Value *store_value = Koopa_gen_integer_value(0);
+        struct Koopa_Value *store_value = NULL;
         if(((struct Value_Integer *)value->right)->integer)
             store_value = Koopa_gen_integer_value(1);
         else
